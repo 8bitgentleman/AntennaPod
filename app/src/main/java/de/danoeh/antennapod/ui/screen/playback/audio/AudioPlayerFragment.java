@@ -1,5 +1,7 @@
 package de.danoeh.antennapod.ui.screen.playback.audio;
 
+import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -36,7 +38,9 @@ import de.danoeh.antennapod.ui.screen.playback.MediaPlayerErrorDialog;
 import de.danoeh.antennapod.ui.screen.playback.PlayButton;
 import de.danoeh.antennapod.ui.screen.playback.SleepTimerDialog;
 import de.danoeh.antennapod.ui.screen.playback.TranscriptDialogFragment;
+import de.danoeh.antennapod.feature.highlight.CaptureBottomSheet;
 import de.danoeh.antennapod.ui.screen.playback.VariableSpeedDialog;
+import de.danoeh.antennapod.ui.screen.preferences.PreferenceActivity;
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
@@ -206,6 +210,10 @@ public class AudioPlayerFragment extends Fragment implements
             } else {
                 new PlaybackServiceStarter(getContext(), currentMedia).start();
             }
+        });
+        butPlay.setOnLongClickListener(v -> {
+            showCaptureSheet();
+            return true;
         });
         butFF.setOnClickListener(v -> {
             final FeedMedia media = currentMedia;
@@ -501,8 +509,34 @@ public class AudioPlayerFragment extends Fragment implements
             new TranscriptDialogFragment().show(
                     getActivity().getSupportFragmentManager(), TranscriptDialogFragment.TAG);
             return true;
+        } else if (itemId == R.id.capture_item) {
+            showCaptureSheet();
+            return true;
         }
         return false;
+    }
+
+    private void showCaptureSheet() {
+        final @Nullable FeedItem feedItem = currentMedia != null ? currentMedia.getItem() : null;
+        if (feedItem == null) {
+            return;
+        }
+        final Context captureContext = getContext();
+        PlaybackController.bindToMedia3Service(getContext(), controller -> {
+            int livePosition = (int) controller.getCurrentPosition();
+            controller.pause();
+            CaptureBottomSheet sheet = CaptureBottomSheet.newInstance(feedItem, livePosition);
+            sheet.setDismissListener(() ->
+                    PlaybackController.bindToMedia3Service(captureContext, MediaController::play));
+            sheet.setOpenIntegrationsListener(() -> openIntegrationsSettings(captureContext));
+            sheet.show(getActivity().getSupportFragmentManager(), CaptureBottomSheet.TAG);
+        });
+    }
+
+    private void openIntegrationsSettings(Context context) {
+        Intent intent = new Intent(context, PreferenceActivity.class);
+        intent.putExtra(PreferenceActivity.OPEN_INTEGRATIONS_SETTINGS, true);
+        context.startActivity(intent);
     }
 
     public void updateVideoPlayer() {

@@ -6,6 +6,7 @@ bin/
 gen/
 target/
 build/
+.cxx/
 **/*.project
 **/*.classpath
 local.properties
@@ -33,3 +34,5 @@ gradle.properties
 .kotlin
 .claude
 .cursor
+feature/highlight/libs/*.aar
+/inspo
