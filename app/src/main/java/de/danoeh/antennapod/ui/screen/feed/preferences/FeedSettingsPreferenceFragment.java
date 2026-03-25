@@ -12,6 +12,8 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
+import android.text.InputType;
+import android.widget.EditText;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -71,6 +73,7 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
     private static final String PREF_TAGS = "tags";
     private static final String PREF_EDIT_FEED_URL = "editFeedUrl";
     private static final String PREF_RECONNECT_LOCAL_FOLDER = "reconnectLocalFolder";
+    private static final String PREF_FEED_PRIORITY = "feedPriority";
 
     private Feed feed;
     private Disposable disposable;
@@ -318,6 +321,43 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
             alert.show();
             return true;
         });
+        findPreference(PREF_FEED_PRIORITY).setOnPreferenceClickListener(preference -> {
+            showPriorityDialog();
+            return true;
+        });
+        updateFeedPrioritySummary();
+    }
+
+    private void showPriorityDialog() {
+        EditText input = new EditText(getContext());
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setText(String.valueOf(feedPreferences.getFeedPriority()));
+        input.setSelection(input.getText().length());
+        new MaterialAlertDialogBuilder(getContext())
+                .setTitle(R.string.feed_priority_dialog_title)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    String text = input.getText().toString().trim();
+                    int priority;
+                    try {
+                        priority = Integer.parseInt(text);
+                    } catch (NumberFormatException e) {
+                        priority = FeedPreferences.DEFAULT_PRIORITY;
+                    }
+                    feedPreferences.setFeedPriority(priority);
+                    DBWriter.setFeedPreferences(feedPreferences);
+                    updateFeedPrioritySummary();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void updateFeedPrioritySummary() {
+        Preference priorityPreference = findPreference(PREF_FEED_PRIORITY);
+        if (priorityPreference != null) {
+            priorityPreference.setSummary(getString(R.string.feed_priority_summary_current,
+                    feedPreferences.getFeedPriority()));
+        }
     }
 
     private void updateAutoDeleteSummary() {
