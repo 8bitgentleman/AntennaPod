@@ -27,6 +27,7 @@ import androidx.core.content.FileProvider;
 import com.google.android.material.snackbar.Snackbar;
 import de.danoeh.antennapod.R;
 import de.danoeh.antennapod.activity.OpmlImportActivity;
+import de.danoeh.antennapod.net.download.serviceinterface.FeedUpdateManager;
 import de.danoeh.antennapod.storage.database.DBReader;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedItemFilter;
@@ -34,6 +35,7 @@ import de.danoeh.antennapod.model.feed.SortOrder;
 import de.danoeh.antennapod.storage.importexport.AutomaticDatabaseExportWorker;
 import de.danoeh.antennapod.storage.importexport.DatabaseExporter;
 import de.danoeh.antennapod.storage.importexport.FavoritesWriter;
+import de.danoeh.antennapod.storage.importexport.FullBackup;
 import de.danoeh.antennapod.storage.importexport.HtmlWriter;
 import de.danoeh.antennapod.storage.importexport.OpmlWriter;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
@@ -57,6 +59,8 @@ import java.util.Locale;
 
 public class ImportExportPreferencesFragment extends AnimatedPreferenceFragment {
     private static final String TAG = "ImportExPrefFragment";
+    private static final String PREF_FULL_BACKUP_EXPORT = "prefFullBackupExport";
+    private static final String PREF_FULL_BACKUP_IMPORT = "prefFullBackupImport";
     private static final String PREF_OPML_EXPORT = "prefOpmlExport";
     private static final String PREF_OPML_IMPORT = "prefOpmlImport";
     private static final String PREF_HTML_EXPORT = "prefHtmlExport";
@@ -70,6 +74,8 @@ public class ImportExportPreferencesFragment extends AnimatedPreferenceFragment 
     private static final String CONTENT_TYPE_HTML = "text/html";
     private static final String DEFAULT_FAVORITES_OUTPUT_NAME = "antennapod-favorites-%s.html";
     private static final String DATABASE_EXPORT_FILENAME = "AntennaPodBackup-%s.db";
+    private static final String FULL_BACKUP_FILENAME = "AntennaPodFullBackup-%s.zip";
+    private static final String CONTENT_TYPE_FULL_BACKUP = "application/zip";
 
     private final ActivityResultLauncher<Intent> chooseOpmlExportPathLauncher =
             registerForActivityResult(new StartActivityForResult(),
@@ -80,6 +86,11 @@ public class ImportExportPreferencesFragment extends AnimatedPreferenceFragment 
     private final ActivityResultLauncher<Intent> chooseFavoritesExportPathLauncher =
             registerForActivityResult(new StartActivityForResult(),
                     result -> exportToDocument(result, Export.FAVORITES));
+    private final ActivityResultLauncher<String> fullBackupLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument(CONTENT_TYPE_FULL_BACKUP),
+                    this::fullBackupResult);
+    private final ActivityResultLauncher<String[]> restoreFullBackupLauncher =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::restoreFullBackupResult);
     private final ActivityResultLauncher<Intent> restoreDatabaseLauncher =
             registerForActivityResult(new StartActivityForResult(), this::restoreDatabaseResult);
     private final ActivityResultLauncher<String> backupDatabaseLauncher =
@@ -122,6 +133,21 @@ public class ImportExportPreferencesFragment extends AnimatedPreferenceFragment 
     }
 
     private void setupStorageScreen() {
+        findPreference(PREF_FULL_BACKUP_EXPORT).setOnPreferenceClickListener(
+                preference -> {
+                    try {
+                        fullBackupLauncher.launch(dateStampFilename(FULL_BACKUP_FILENAME));
+                    } catch (ActivityNotFoundException e) {
+                        Snackbar.make(getView(), R.string.unable_to_start_system_file_manager, Snackbar.LENGTH_LONG)
+                                .show();
+                    }
+                    return true;
+                });
+        findPreference(PREF_FULL_BACKUP_IMPORT).setOnPreferenceClickListener(
+                preference -> {
+                    importFullBackup();
+                    return true;
+                });
         findPreference(PREF_OPML_EXPORT).setOnPreferenceClickListener(
                 preference -> {
                     openExportPathPicker(Export.OPML, chooseOpmlExportPathLauncher);
@@ -185,6 +211,22 @@ public class ImportExportPreferencesFragment extends AnimatedPreferenceFragment 
 
     private String dateStampFilename(String fname) {
         return String.format(fname, new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()));
+    }
+
+    private void importFullBackup() {
+        new MaterialAlertDialogBuilder(getActivity())
+                .setTitle(R.string.full_backup_import_label)
+                .setMessage(R.string.full_backup_import_warning)
+                .setNegativeButton(R.string.no, null)
+                .setPositiveButton(R.string.confirm_label, (dialog, which) -> {
+                    try {
+                        restoreFullBackupLauncher.launch(new String[]{"*/*"});
+                    } catch (ActivityNotFoundException e) {
+                        Snackbar.make(getView(), R.string.unable_to_start_system_file_manager, Snackbar.LENGTH_LONG)
+                                .show();
+                    }
+                })
+                .show();
     }
 
     private void importDatabase() {
@@ -251,6 +293,41 @@ public class ImportExportPreferencesFragment extends AnimatedPreferenceFragment 
         alert.setTitle(R.string.import_error_label);
         alert.setMessage(error.getMessage());
         alert.show();
+    }
+
+    private void restoreFullBackupResult(final Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        final Context context = getContext().getApplicationContext();
+        progressDialog.show();
+        disposable = Completable.fromAction(() -> FullBackup.restore(uri, context))
+                .subscribeOn(Schedulers.computation())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(() -> {
+                    FeedUpdateManager.getInstance().restartUpdateAlarm(context, true);
+                    showDatabaseImportSuccessDialog();
+                    progressDialog.dismiss();
+                }, this::showImportErrorDialog);
+    }
+
+    private void fullBackupResult(final Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        final Context context = getContext().getApplicationContext();
+        progressDialog.show();
+        disposable = Completable.fromAction(() -> FullBackup.save(uri, context))
+                .subscribeOn(Schedulers.computation())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(() -> {
+                    progressDialog.dismiss();
+                    new MaterialAlertDialogBuilder(getContext())
+                            .setTitle(R.string.export_success_title)
+                            .setMessage(R.string.full_backup_private_note)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                }, this::showExportErrorDialog);
     }
 
     private void restoreDatabaseResult(final ActivityResult result) {
