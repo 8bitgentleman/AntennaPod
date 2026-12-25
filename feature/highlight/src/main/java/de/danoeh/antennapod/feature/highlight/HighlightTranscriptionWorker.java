@@ -108,6 +108,6 @@ public class HighlightTranscriptionWorker extends Worker {
                 highlight.getPositionSec() - highlight.getDisplayPositionSec());
         DBWriter.setPodcastHighlightTranscription(highlight.getId(),
                 transcriber.isCancelled() ? PodcastHighlight.TEXT_PENDING : result.status, result.text,
-                highlight.getStartPositionSec(), highlight.getPositionSec()).get();
+                result.startSec, result.endSec).get();
     }
 }

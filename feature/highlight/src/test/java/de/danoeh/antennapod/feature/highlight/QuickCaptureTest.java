@@ -92,6 +92,9 @@ public class QuickCaptureTest {
         assertEquals(1, transcriber.calls);
         assertEquals(100000, transcriber.positionMs);
         assertEquals(60, transcriber.lookbackSec);
+        assertEquals(42, getHighlight().getDisplayPositionSec());
+        assertEquals(97, getHighlight().getPositionSec());
+        assertFalse(getHighlight().isTextEdited());
     }
 
     @Test
@@ -99,6 +102,8 @@ public class QuickCaptureTest {
         QuickCapture.store(mediaId, 100000);
         HighlightTranscriptionWorker.transcribePending(new HighlightTranscriber(context));
         assertEquals(PodcastHighlight.TEXT_NOT_DOWNLOADED, getHighlight().getTextStatus());
+        assertEquals(40, getHighlight().getDisplayPositionSec());
+        assertEquals(100, getHighlight().getPositionSec());
         DBWriter.updatePodcastHighlightTextStatus(getHighlight().getId(),
                 PodcastHighlight.TEXT_NOT_DOWNLOADED, PodcastHighlight.TEXT_PENDING).get();
         HighlightTranscriptionWorker.transcribePending(new FakeTranscriber(PodcastHighlight.TEXT_READY, "spoken"));
@@ -176,7 +181,7 @@ public class QuickCaptureTest {
 
         FakeTranscriber(int status, String text) {
             super(context);
-            result = new Result(status, text);
+            result = new Result(status, text, 42, 97);
         }
 
         @Override

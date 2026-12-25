@@ -10,6 +10,9 @@ import com.k2fsa.sherpa.onnx.OfflineStream;
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class WhisperTranscriptionService {
     private static final String TAG = "WhisperTranscriptionSvc";
@@ -21,25 +24,23 @@ public class WhisperTranscriptionService {
         cancelled = true;
     }
 
-    public synchronized String transcribe(AudioClip clip, File modelDir) {
+    synchronized List<TimedWord> transcribe(AudioClip clip, File modelDir, long clipStartMs) {
         try {
             if (recognizer == null) {
                 recognizer = buildRecognizer(modelDir);
             }
-            StringBuilder text = new StringBuilder();
+            List<TimedWord> words = new ArrayList<>();
             int start = 0;
             for (int end : SpeechChunker.findChunkEnds(clip.samples, clip.sampleRate)) {
                 if (cancelled) {
-                    return "";
+                    return Collections.emptyList();
                 }
                 String chunkText = RepetitionFilter.collapse(decode(clip, start, end));
-                if (text.length() > 0 && !chunkText.isEmpty()) {
-                    text.append(' ');
-                }
-                text.append(chunkText);
+                words.addAll(TimedWord.spread(chunkText, clipStartMs + start * 1000L / clip.sampleRate,
+                        clipStartMs + end * 1000L / clip.sampleRate));
                 start = end;
             }
-            return text.toString();
+            return words;
         } catch (RuntimeException | LinkageError e) {
             Log.e(TAG, "Transcription failed", e);
             return null;

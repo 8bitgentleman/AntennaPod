@@ -12,7 +12,7 @@ import java.util.concurrent.ExecutionException;
 abstract class HighlightStorage {
     private static final String TAG = "HighlightStorage";
 
-    static PodcastHighlight create(FeedItem feedItem, String text, String note, int positionSec, int lookbackSec) {
+    static PodcastHighlight create(FeedItem feedItem, String text, String note, int startSec, int endSec) {
         FeedMedia media = feedItem.getMedia();
         String podcastName = feedItem.getFeed() != null ? feedItem.getFeed().getTitle() : null;
         String episodeUrl = media != null ? media.getDownloadUrl() : null;
@@ -21,8 +21,8 @@ abstract class HighlightStorage {
                 ? imageLocation : null;
         PodcastHighlight highlight = new PodcastHighlight(
                 feedItem.getId(), podcastName, feedItem.getTitle(), episodeUrl,
-                coverImageUrl, text, note, positionSec, System.currentTimeMillis());
-        highlight.setStartPositionSec(Math.max(0, positionSec - lookbackSec));
+                coverImageUrl, text, note, endSec, System.currentTimeMillis());
+        highlight.setStartPositionSec(startSec);
         return highlight;
     }
 

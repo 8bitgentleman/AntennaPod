@@ -28,6 +28,7 @@ public class HighlightCaptureViewModel extends AndroidViewModel {
     private final HighlightTranscriber transcriber;
 
     private volatile FeedItem feedItem;
+    private volatile HighlightTranscriber.Result transcription;
     private boolean initialized = false;
     private int positionMs;
     private int lookbackSec;
@@ -86,6 +87,7 @@ public class HighlightCaptureViewModel extends AndroidViewModel {
         executor.execute(() -> {
             HighlightTranscriber.Result result = transcriber.transcribe(feedItem, positionMs, lookbackSec);
             if (!transcriber.isCancelled()) {
+                transcription = result;
                 if (result.status != PodcastHighlight.TEXT_READY) {
                     problemLiveData.postValue(HighlightTranscriber.getMessage(result.status));
                 }
@@ -114,7 +116,11 @@ public class HighlightCaptureViewModel extends AndroidViewModel {
     }
 
     private boolean store(String text, String note, boolean sendToReadwise, boolean sendToRoam) {
-        PodcastHighlight highlight = HighlightStorage.create(feedItem, text, note, positionMs / 1000, lookbackSec);
+        int positionSec = positionMs / 1000;
+        PodcastHighlight highlight = transcription == null
+                ? HighlightStorage.create(feedItem, text, note, Math.max(0, positionSec - lookbackSec), positionSec)
+                : HighlightStorage.create(feedItem, text, note, transcription.startSec, transcription.endSec);
+        highlight.setTextEdited(transcription == null || !text.equals(transcription.text));
         HighlightStorage.requestSync(highlight, sendToReadwise, sendToRoam);
         return HighlightStorage.save(highlight);
     }

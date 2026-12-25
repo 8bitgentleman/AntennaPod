@@ -15,9 +15,14 @@ import de.danoeh.antennapod.ui.transcript.TranscriptUtils;
 
 import java.io.File;
 import java.io.InterruptedIOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 class HighlightTranscriber {
     private static final String TAG = "HighlightTranscriber";
+    private static final int MAX_SHIFT_MS = 10000;
+    private static final int MAX_SHIFT_FRACTION = 3;
 
     private final Context context;
     private final WhisperTranscriptionService whisperService = new WhisperTranscriptionService();
@@ -27,10 +32,24 @@ class HighlightTranscriber {
     static class Result {
         final int status;
         final String text;
+        final int startSec;
+        final int endSec;
 
-        Result(int status, String text) {
+        Result(int status, String text, int startSec, int endSec) {
             this.status = status;
             this.text = text;
+            this.startSec = startSec;
+            this.endSec = endSec;
+        }
+    }
+
+    static class Words {
+        final int status;
+        final List<TimedWord> list;
+
+        Words(int status, List<TimedWord> list) {
+            this.status = status;
+            this.list = list;
         }
     }
 
@@ -66,48 +85,63 @@ class HighlightTranscriber {
     }
 
     Result transcribe(FeedItem feedItem, int positionMs, int lookbackSec) {
+        int startMs = Math.max(0, positionMs - lookbackSec * 1000);
+        int maxShiftMs = Math.min(MAX_SHIFT_MS, (positionMs - startMs) / MAX_SHIFT_FRACTION);
+        Words words = loadWords(feedItem, startMs, positionMs, maxShiftMs);
+        if (words.status != PodcastHighlight.TEXT_READY) {
+            return new Result(words.status, "", startMs / 1000, positionMs / 1000);
+        }
+        Passage passage = Passage.atSentences(words.list, startMs, positionMs, maxShiftMs);
+        return new Result(PodcastHighlight.TEXT_READY, passage.getText(), passage.getStartSec(), passage.getEndSec());
+    }
+
+    Words loadWords(FeedItem feedItem, int startMs, int endMs, int marginMs) {
         if (feedItem == null || feedItem.getMedia() == null) {
             return failure(PodcastHighlight.TEXT_FAILED);
         }
-        String text = getPublisherTranscriptText(feedItem, positionMs, lookbackSec);
-        if (!text.isEmpty()) {
-            return new Result(PodcastHighlight.TEXT_READY, text);
+        int fromMs = Math.max(0, startMs - marginMs);
+        int toMs = endMs + marginMs;
+        List<TimedWord> words = getPublisherTranscriptWords(feedItem, fromMs, toMs);
+        if (Passage.isSpokenBetween(words, startMs, endMs)) {
+            return new Words(PodcastHighlight.TEXT_READY, words);
+        } else if (cancelled) {
+            return failure(PodcastHighlight.TEXT_FAILED);
         }
-        return cancelled ? failure(PodcastHighlight.TEXT_FAILED)
-                : recognizeSpeech(feedItem.getMedia(), positionMs, lookbackSec);
+        Words recognized = recognizeSpeech(feedItem.getMedia(), fromMs, toMs);
+        return recognized.status != PodcastHighlight.TEXT_READY
+                || Passage.isSpokenBetween(recognized.list, startMs, endMs)
+                ? recognized : failure(PodcastHighlight.TEXT_NO_SPEECH);
     }
 
-    private String getPublisherTranscriptText(FeedItem feedItem, int positionMs, int lookbackSec) {
+    private List<TimedWord> getPublisherTranscriptWords(FeedItem feedItem, int fromMs, int toMs) {
         TranscriptType type = TranscriptType.fromMime(feedItem.getTranscriptType());
         if (type != TranscriptType.JSON && type != TranscriptType.SRT && type != TranscriptType.VTT) {
-            return "";
+            return Collections.emptyList();
         }
         try {
             Transcript transcript = TranscriptUtils.loadTranscript(feedItem.getMedia(), false);
-            return transcript == null ? "" : extractFromTranscript(transcript, positionMs, lookbackSec);
+            return transcript == null ? Collections.emptyList() : extractWords(transcript, fromMs, toMs);
         } catch (InterruptedIOException | RuntimeException e) {
             Log.e(TAG, "Loading transcript failed", e);
-            return "";
+            return Collections.emptyList();
         }
     }
 
     @VisibleForTesting
-    static String extractFromTranscript(Transcript transcript, int positionMs, int lookbackSec) {
-        long startMs = positionMs - lookbackSec * 1000L;
-        StringBuilder sb = new StringBuilder();
+    static List<TimedWord> extractWords(Transcript transcript, int fromMs, int toMs) {
+        List<TimedWord> words = new ArrayList<>();
         for (int i = 0; i < transcript.getSegmentCount(); i++) {
             TranscriptSegment segment = transcript.getSegmentAt(i);
-            if (segment.getStartTime() < positionMs && segment.getEndTime() > startMs) {
-                if (sb.length() > 0) {
-                    sb.append(' ');
+            for (TimedWord word : TimedWord.spread(segment.getWords(), segment.getStartTime(), segment.getEndTime())) {
+                if (word.startMs < toMs && word.endMs > fromMs) {
+                    words.add(word);
                 }
-                sb.append(segment.getWords().trim());
             }
         }
-        return sb.toString();
+        return words;
     }
 
-    private Result recognizeSpeech(FeedMedia media, int positionMs, int lookbackSec) {
+    private Words recognizeSpeech(FeedMedia media, int fromMs, int toMs) {
         if (!media.localFileAvailable()) {
             return failure(PodcastHighlight.TEXT_NOT_DOWNLOADED);
         }
@@ -116,17 +150,12 @@ class HighlightTranscriber {
             return failure(PodcastHighlight.TEXT_NO_MODEL);
         }
         AudioClip clip = audioCaptureHelper.extractAudioSegment(context,
-                media.getLocalFileUrl(), positionMs, lookbackSec * 1000);
-        String text = clip == null ? null : whisperService.transcribe(clip, modelDir);
-        if (text == null) {
-            return failure(PodcastHighlight.TEXT_FAILED);
-        } else if (text.isEmpty()) {
-            return failure(PodcastHighlight.TEXT_NO_SPEECH);
-        }
-        return new Result(PodcastHighlight.TEXT_READY, text);
+                media.getLocalFileUrl(), toMs, toMs - fromMs);
+        List<TimedWord> words = clip == null ? null : whisperService.transcribe(clip, modelDir, fromMs);
+        return words == null ? failure(PodcastHighlight.TEXT_FAILED) : new Words(PodcastHighlight.TEXT_READY, words);
     }
 
-    private static Result failure(int status) {
-        return new Result(status, "");
+    private static Words failure(int status) {
+        return new Words(status, Collections.emptyList());
     }
 }

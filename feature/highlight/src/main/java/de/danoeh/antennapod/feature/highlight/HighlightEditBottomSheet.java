@@ -69,18 +69,12 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        long highlightId = getArguments() != null ? getArguments().getLong(ARG_HIGHLIGHT_ID, -1) : -1;
-
-        loadDisposable = Maybe.fromCallable(() -> DBReader.getPodcastHighlight(highlightId))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(h -> {
-                    highlight = h;
-                    populateFields();
-                }, throwable -> Log.e(TAG, "Loading highlight failed", throwable));
-
+        loadHighlight(true);
+        getChildFragmentManager().setFragmentResultListener(HighlightPassageBottomSheet.TAG, getViewLifecycleOwner(),
+                (requestKey, result) -> onPassageChanged());
         viewBinding.butSave.setOnClickListener(v -> saveChanges(false, false));
         viewBinding.butRetry.setOnClickListener(v -> retryTranscription());
+        viewBinding.butChangePassage.setOnClickListener(v -> changePassage());
         viewBinding.butSendReadwise.setOnClickListener(v -> saveChanges(true, false));
         viewBinding.butSendRoam.setOnClickListener(v -> saveChanges(false, true));
         viewBinding.butDelete.setOnClickListener(v -> deleteHighlight());
@@ -89,14 +83,25 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
         viewBinding.butPlayFromHere.setOnClickListener(v -> playFromHere());
     }
 
+    private void loadHighlight(boolean showNote) {
+        long highlightId = getArguments() != null ? getArguments().getLong(ARG_HIGHLIGHT_ID, -1) : -1;
+        loadDisposable = Maybe.fromCallable(() -> DBReader.getPodcastHighlight(highlightId))
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(h -> {
+                    highlight = h;
+                    populateFields();
+                    if (showNote && highlight != null && highlight.getNote() != null) {
+                        viewBinding.edittxtNote.setText(highlight.getNote());
+                    }
+                }, throwable -> Log.e(TAG, "Loading highlight failed", throwable));
+    }
+
     private void populateFields() {
         if (highlight == null) {
             return;
         }
         viewBinding.edittxtText.setText(highlight.getText());
-        if (highlight.getNote() != null) {
-            viewBinding.edittxtNote.setText(highlight.getNote());
-        }
         String date = DateFormat.getDateInstance().format(new Date(highlight.getCapturedAt()));
         String timestamp = formatPosition(highlight.getDisplayPositionSec());
         viewBinding.txtvHighlightMeta.setText(
@@ -114,12 +119,34 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
     private void setupTextStatus() {
         int status = highlight.getTextStatus();
         boolean pending = status == PodcastHighlight.TEXT_PENDING || status == PodcastHighlight.TEXT_IN_PROGRESS;
+        viewBinding.butChangePassage.setVisibility(pending ? View.GONE : View.VISIBLE);
         if (pending) {
             viewBinding.textInputText.setHelperText(getString(R.string.highlight_text_pending_label));
         } else if (status != PodcastHighlight.TEXT_READY) {
             viewBinding.textInputText.setHelperText(getString(HighlightTranscriber.getMessage(status)));
             viewBinding.butRetry.setVisibility(View.VISIBLE);
+        } else {
+            viewBinding.textInputText.setHelperText(null);
+            viewBinding.butRetry.setVisibility(View.GONE);
         }
+    }
+
+    private void changePassage() {
+        if (highlight == null) {
+            return;
+        }
+        String text = getTrimmedText(viewBinding.edittxtText);
+        boolean edited = !text.isEmpty() && (highlight.isTextEdited() || !text.equals(highlight.getText()));
+        HighlightPassageBottomSheet.newInstance(highlight.getId(), edited)
+                .show(getChildFragmentManager(), HighlightPassageBottomSheet.TAG);
+    }
+
+    private void onPassageChanged() {
+        boolean roamOutdated = highlight != null && highlight.getSyncedRoam() == PodcastHighlight.SYNC_SYNCED
+                && !RoamPreferences.canUpdate(highlight.getRoamBlock());
+        Toast.makeText(requireContext(), roamOutdated ? R.string.highlight_saved_roam_unchanged_toast
+                : R.string.highlight_saved_toast, Toast.LENGTH_LONG).show();
+        loadHighlight(false);
     }
 
     private void retryTranscription() {

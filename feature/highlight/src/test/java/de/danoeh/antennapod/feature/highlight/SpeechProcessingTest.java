@@ -1,8 +1,5 @@
 package de.danoeh.antennapod.feature.highlight;
 
-import de.danoeh.antennapod.model.feed.Transcript;
-import de.danoeh.antennapod.model.feed.TranscriptSegment;
-
 import org.junit.Test;
 
 import java.nio.ByteBuffer;
@@ -71,16 +68,6 @@ public class SpeechProcessingTest {
         assertEquals(RATE, clip.sampleRate);
         assertArrayEquals(new short[]{150, 400, 8}, clip.samples);
         assertNull(new PcmCollector(0, 1000).toClip());
-    }
-
-    @Test
-    public void testTranscriptIncludesPartiallyOverlappingSegments() {
-        Transcript transcript = new Transcript();
-        transcript.addSegment(new TranscriptSegment(0, 10000, "before", null));
-        transcript.addSegment(new TranscriptSegment(10000, 30000, "long", null));
-        transcript.addSegment(new TranscriptSegment(30000, 40000, "inside", null));
-        transcript.addSegment(new TranscriptSegment(50000, 60000, "after", null));
-        assertEquals("long inside", HighlightTranscriber.extractFromTranscript(transcript, 50000, 30));
     }
 
     private static ByteBuffer pcm(int... samples) {

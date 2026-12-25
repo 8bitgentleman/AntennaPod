@@ -89,8 +89,9 @@ public class QuickCapture {
         if (feedItem == null) {
             return false;
         }
+        int positionSec = positionMs / 1000;
         PodcastHighlight highlight = HighlightStorage.create(
-                feedItem, "", "", positionMs / 1000, WhisperPreferences.getLookbackSec());
+                feedItem, "", "", Math.max(0, positionSec - WhisperPreferences.getLookbackSec()), positionSec);
         highlight.setTextStatus(PodcastHighlight.TEXT_PENDING);
         HighlightStorage.requestSync(highlight, ReadwisePreferences.hasApiToken(), RoamPreferences.isConfigured());
         return HighlightStorage.save(highlight);
