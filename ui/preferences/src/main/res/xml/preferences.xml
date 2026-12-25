@@ -47,6 +47,12 @@
             android:icon="@drawable/ic_notifications"/>
 
     <Preference
+            android:key="prefScreenParentalControl"
+            android:title="@string/pref_parental_control_title"
+            android:summary="@string/pref_parental_control_sum"
+            android:icon="@drawable/ic_supervisor_account"/>
+
+    <Preference
             android:key="prefScreenIntegrations"
             android:title="@string/pref_screen_integrations_title"
             android:summary="@string/pref_screen_integrations_sum"

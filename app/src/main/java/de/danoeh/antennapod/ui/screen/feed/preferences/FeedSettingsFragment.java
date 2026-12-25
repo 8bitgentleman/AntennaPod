@@ -46,7 +46,7 @@ public class FeedSettingsFragment extends Fragment {
         MaterialToolbar toolbar = root.findViewById(R.id.toolbar);
         toolbar.setNavigationOnClickListener(v -> getParentFragmentManager().popBackStack());
 
-        getParentFragmentManager().beginTransaction()
+        getChildFragmentManager().beginTransaction()
                 .replace(R.id.settings_fragment_container,
                         FeedSettingsPreferenceFragment.newInstance(feedId), "settings_fragment")
                 .commitAllowingStateLoss();
@@ -59,7 +59,7 @@ public class FeedSettingsFragment extends Fragment {
                 emitter.onComplete();
             }
         })
-                .subscribeOn(Schedulers.io())
+                .subscribeOn(Schedulers.computation())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> toolbar.setSubtitle(result.getTitle()),
                         error -> Log.d(TAG, Log.getStackTraceString(error)),

@@ -1,6 +1,9 @@
 package de.danoeh.antennapod.feature.highlight;
 
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -8,17 +11,28 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.work.WorkManager;
 
 import com.bumptech.glide.Glide;
+import com.google.common.util.concurrent.Futures;
 
+import de.danoeh.antennapod.event.HighlightsChangedEvent;
 import de.danoeh.antennapod.feature.highlight.databinding.FragmentHighlightsBinding;
 import de.danoeh.antennapod.feature.highlight.databinding.ItemHighlightBinding;
 import de.danoeh.antennapod.feature.highlight.databinding.ItemHighlightEpisodeHeaderBinding;
 import de.danoeh.antennapod.feature.highlight.databinding.ItemHighlightPodcastHeaderBinding;
 import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.storage.database.DBReader;
+import de.danoeh.antennapod.storage.database.DBWriter;
+import de.danoeh.antennapod.ui.common.NavigationToolbarActivity;
+
+import org.greenrobot.eventbus.EventBus;
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,8 +40,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Future;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -42,6 +59,9 @@ public class HighlightsFragment extends Fragment {
     private FragmentHighlightsBinding viewBinding;
     private GroupedHighlightsAdapter adapter;
     private Disposable disposable;
+    private Filter filter;
+    private List<PodcastHighlight> highlights;
+    private Future<?> starWrite = Futures.immediateFuture(null);
 
     @Nullable
     @Override
@@ -55,16 +75,36 @@ public class HighlightsFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewBinding.toolbar.setTitle(R.string.highlights_label);
-        viewBinding.toolbar.setNavigationOnClickListener(v -> {
-            if (getParentFragmentManager().getBackStackEntryCount() > 0) {
-                getParentFragmentManager().popBackStack();
-            }
-        });
+        ((NavigationToolbarActivity) requireActivity()).setupToolbarToggle(viewBinding.toolbar,
+                getParentFragmentManager().getBackStackEntryCount() != 0);
 
         adapter = new GroupedHighlightsAdapter();
         viewBinding.recyclerViewHighlights.setLayoutManager(new LinearLayoutManager(requireContext()));
         viewBinding.recyclerViewHighlights.setAdapter(adapter);
+        setupFilter();
 
+        WorkManager.getInstance(requireContext())
+                .getWorkInfosForUniqueWorkLiveData(HighlightSyncWorker.WORK_NAME)
+                .observe(getViewLifecycleOwner(), workInfos -> loadHighlights());
+        WorkManager.getInstance(requireContext())
+                .getWorkInfosForUniqueWorkLiveData(HighlightTranscriptionWorker.WORK_NAME)
+                .observe(getViewLifecycleOwner(), workInfos -> loadHighlights());
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        EventBus.getDefault().register(this);
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        EventBus.getDefault().unregister(this);
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onHighlightsChanged(HighlightsChangedEvent event) {
         loadHighlights();
     }
 
@@ -74,12 +114,94 @@ public class HighlightsFragment extends Fragment {
         loadHighlights();
     }
 
+    private void setupFilter() {
+        filter = new ViewModelProvider(requireActivity()).get(Filter.class);
+        viewBinding.searchEditText.setText(filter.query);
+        viewBinding.starredChip.setChecked(filter.starredOnly);
+        viewBinding.searchInputLayout.setEndIconVisible(!filter.query.isEmpty());
+        viewBinding.searchInputLayout.setEndIconOnClickListener(v -> viewBinding.searchEditText.setText(""));
+        viewBinding.filterChips.setOnCheckedStateChangeListener((group, checkedIds) -> onFilterChanged());
+        viewBinding.searchEditText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                onFilterChanged();
+            }
+        });
+    }
+
+    private void onFilterChanged() {
+        filter.query = viewBinding.searchEditText.getText().toString();
+        filter.starredOnly = viewBinding.starredChip.isChecked();
+        viewBinding.searchInputLayout.setEndIconVisible(!filter.query.isEmpty());
+        if (highlights != null) {
+            updateList();
+            viewBinding.recyclerViewHighlights.scrollToPosition(0);
+        }
+    }
+
     private void loadHighlights() {
-        disposable = Maybe.fromCallable(DBReader::getPodcastHighlights)
+        if (disposable != null) {
+            disposable.dispose();
+        }
+        disposable = Completable.fromFuture(starWrite)
+                .onErrorComplete()
+                .andThen(Maybe.fromCallable(DBReader::getPodcastHighlights))
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(highlights -> adapter.setItems(buildGroupedList(highlights)),
-                        throwable -> {});
+                .subscribe(loaded -> {
+                    highlights = loaded;
+                    updateList();
+                }, throwable -> Log.e(TAG, "Loading highlights failed", throwable));
+    }
+
+    private void updateList() {
+        List<PodcastHighlight> matches = filterHighlights(highlights, filter.query, filter.starredOnly);
+        adapter.setItems(buildGroupedList(matches));
+        viewBinding.emptyLabel.setText(highlights.isEmpty()
+                ? R.string.highlight_list_empty_message : R.string.highlight_search_empty_message);
+        viewBinding.emptyLabel.setVisibility(matches.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    static List<PodcastHighlight> filterHighlights(List<PodcastHighlight> highlights, String query,
+            boolean starredOnly) {
+        String[] terms = query.trim().toLowerCase(Locale.ROOT).split("\\s+");
+        List<PodcastHighlight> matches = new ArrayList<>();
+        for (PodcastHighlight highlight : highlights) {
+            if ((highlight.isStarred() || !starredOnly) && containsAll(highlight, terms)) {
+                matches.add(highlight);
+            }
+        }
+        return matches;
+    }
+
+    private static boolean containsAll(PodcastHighlight highlight, String[] terms) {
+        String content = Objects.toString(highlight.getText(), "") + "\n" + Objects.toString(highlight.getNote(), "");
+        String lowerCaseContent = content.toLowerCase(Locale.ROOT);
+        for (String term : terms) {
+            if (!lowerCaseContent.contains(term)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void toggleStar(PodcastHighlight highlight) {
+        highlight.setStarred(!highlight.isStarred());
+        starWrite = DBWriter.setPodcastHighlightStarred(highlight.getId(), highlight.isStarred());
+        if (filter.starredOnly) {
+            updateList();
+        }
+        if (!disposable.isDisposed()) {
+            loadHighlights();
+        }
     }
 
     private List<Object> buildGroupedList(List<PodcastHighlight> highlights) {
@@ -118,7 +240,7 @@ public class HighlightsFragment extends Fragment {
                 items.add(new EpisodeHeader(episodeEntry.getKey()));
                 List<PodcastHighlight> episodeHighlights = episodeEntry.getValue();
                 Collections.sort(episodeHighlights,
-                        (a, b) -> Integer.compare(a.getPositionSec(), b.getPositionSec()));
+                        (a, b) -> Integer.compare(a.getDisplayPositionSec(), b.getDisplayPositionSec()));
                 items.addAll(episodeHighlights);
             }
         }
@@ -132,6 +254,12 @@ public class HighlightsFragment extends Fragment {
             disposable.dispose();
         }
         viewBinding = null;
+        highlights = null;
+    }
+
+    public static class Filter extends ViewModel {
+        private String query = "";
+        private boolean starredOnly = false;
     }
 
     static class PodcastHeader {
@@ -163,8 +291,12 @@ public class HighlightsFragment extends Fragment {
         @Override
         public int getItemViewType(int position) {
             Object item = items.get(position);
-            if (item instanceof PodcastHeader) return TYPE_PODCAST;
-            if (item instanceof EpisodeHeader) return TYPE_EPISODE;
+            if (item instanceof PodcastHeader) {
+                return TYPE_PODCAST;
+            }
+            if (item instanceof EpisodeHeader) {
+                return TYPE_EPISODE;
+            }
             return TYPE_HIGHLIGHT;
         }
 
@@ -242,25 +374,54 @@ public class HighlightsFragment extends Fragment {
             }
 
             void bind(PodcastHighlight highlight) {
-                binding.txtvHighlightText.setText(highlight.getText());
-                binding.txtvTimestamp.setText(formatPosition(highlight.getPositionSec()));
-                if (highlight.getSyncedReadwise() == PodcastHighlight.SYNC_PENDING) {
-                    binding.txtvSyncStatus.setText(R.string.highlight_pending_label);
-                    binding.txtvSyncStatus.setVisibility(View.VISIBLE);
-                } else if (highlight.getSyncedReadwise() == PodcastHighlight.SYNC_ERROR) {
+                binding.txtvHighlightText.setText(getText(highlight));
+                binding.txtvTimestamp.setText(formatPosition(highlight.getDisplayPositionSec()));
+                if (highlight.getTextStatus() != PodcastHighlight.TEXT_READY) {
+                    binding.txtvSyncStatus.setVisibility(View.GONE);
+                } else if (hasSyncStatus(highlight, PodcastHighlight.SYNC_ERROR)) {
                     binding.txtvSyncStatus.setText(R.string.highlight_sync_error_label);
+                    binding.txtvSyncStatus.setVisibility(View.VISIBLE);
+                } else if (hasSyncStatus(highlight, PodcastHighlight.SYNC_PENDING)) {
+                    binding.txtvSyncStatus.setText(R.string.highlight_pending_label);
                     binding.txtvSyncStatus.setVisibility(View.VISIBLE);
                 } else {
                     binding.txtvSyncStatus.setVisibility(View.GONE);
                 }
+                bindStar(highlight);
+                binding.starButton.setOnClickListener(v -> {
+                    toggleStar(highlight);
+                    bindStar(highlight);
+                });
                 binding.getRoot().setOnClickListener(v -> {
                     HighlightEditBottomSheet sheet =
                             HighlightEditBottomSheet.newInstance(highlight.getId());
-                    sheet.setOnDismissedCallback(() -> loadHighlights());
                     sheet.show(getChildFragmentManager(), HighlightEditBottomSheet.TAG);
                 });
             }
+
+            private void bindStar(PodcastHighlight highlight) {
+                binding.starButton.setImageResource(
+                        highlight.isStarred() ? R.drawable.ic_star : R.drawable.ic_star_border);
+                binding.starButton.setContentDescription(getString(highlight.isStarred()
+                        ? R.string.highlight_remove_star_label : R.string.highlight_add_star_label));
+            }
         }
+    }
+
+    private String getText(PodcastHighlight highlight) {
+        switch (highlight.getTextStatus()) {
+            case PodcastHighlight.TEXT_READY:
+                return highlight.getText();
+            case PodcastHighlight.TEXT_PENDING:
+            case PodcastHighlight.TEXT_IN_PROGRESS:
+                return getString(R.string.highlight_text_pending_label);
+            default:
+                return getString(R.string.highlight_text_missing_label);
+        }
+    }
+
+    private static boolean hasSyncStatus(PodcastHighlight highlight, int status) {
+        return highlight.getSyncedReadwise() == status || highlight.getSyncedRoam() == status;
     }
 
     private String formatPosition(int totalSec) {

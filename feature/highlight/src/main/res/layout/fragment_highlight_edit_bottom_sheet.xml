@@ -17,6 +17,7 @@
         android:textAppearance="?attr/textAppearanceBodySmall" />
 
     <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/textInputText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
@@ -52,6 +53,40 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
         android:text="@string/highlight_save_label" />
+
+    <Button
+        android:id="@+id/butRetry"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:text="@string/highlight_retry_label"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/butChangePassage"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:text="@string/highlight_change_passage_label"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/butSendReadwise"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/butSendRoam"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:visibility="gone" />
 
     <Button
         android:id="@+id/butPlayFromHere"

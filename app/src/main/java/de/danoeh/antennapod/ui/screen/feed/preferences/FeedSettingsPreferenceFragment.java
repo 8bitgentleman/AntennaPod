@@ -1,6 +1,8 @@
 package de.danoeh.antennapod.ui.screen.feed.preferences;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -15,6 +17,9 @@ import android.widget.EditText;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.documentfile.provider.DocumentFile;
 import androidx.core.content.ContextCompat;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
@@ -23,9 +28,7 @@ import androidx.preference.SwitchPreferenceCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import de.danoeh.antennapod.R;
-import de.danoeh.antennapod.databinding.PlaybackSpeedFeedSettingDialogBinding;
 import de.danoeh.antennapod.event.MessageEvent;
-import de.danoeh.antennapod.event.UnreadItemsUpdateEvent;
 import de.danoeh.antennapod.event.settings.SkipIntroEndingChangedEvent;
 import de.danoeh.antennapod.event.settings.SpeedPresetChangedEvent;
 import de.danoeh.antennapod.event.settings.VolumeAdaptionChangedEvent;
@@ -36,18 +39,21 @@ import de.danoeh.antennapod.model.feed.VolumeAdaptionSetting;
 import de.danoeh.antennapod.net.download.serviceinterface.FeedUpdateManager;
 import de.danoeh.antennapod.storage.database.DBReader;
 import de.danoeh.antennapod.storage.database.DBWriter;
+import de.danoeh.antennapod.storage.database.FeedDatabaseWriter;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import de.danoeh.antennapod.ui.preferences.screen.synchronization.AuthenticationDialog;
 import de.danoeh.antennapod.ui.screen.feed.RenameFeedDialog;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.MaybeOnSubscribe;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import org.greenrobot.eventbus.EventBus;
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
 
 import java.util.Collections;
-import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -65,6 +71,8 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
     private static final String PREF_NOTIFICATION = "episodeNotification";
     private static final String PREF_RENAME = "rename";
     private static final String PREF_TAGS = "tags";
+    private static final String PREF_EDIT_FEED_URL = "editFeedUrl";
+    private static final String PREF_RECONNECT_LOCAL_FOLDER = "reconnectLocalFolder";
     private static final String PREF_FEED_PRIORITY = "feedPriority";
 
     private Feed feed;
@@ -78,6 +86,9 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
         fragment.setArguments(arguments);
         return fragment;
     }
+
+    private final ActivityResultLauncher<Uri> addLocalFolderLauncher =
+            registerForActivityResult(new AddLocalFolder(), this::addLocalFolderResult);
 
     boolean notificationPermissionDenied = false;
     private final ActivityResultLauncher<String> enableNotificationsRequestPermissionLauncher =
@@ -123,7 +134,7 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
                 emitter.onComplete();
             }
         })
-                .subscribeOn(Schedulers.io())
+                .subscribeOn(Schedulers.computation())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
                     feed = result;
@@ -134,14 +145,28 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
                     updateAutoDownloadEnabledSummary();
                     updateNewEpisodesActionSummary();
 
+                    findPreference(PREF_RECONNECT_LOCAL_FOLDER).setVisible(feed.isLocalFeed());
                     if (feed.isLocalFeed()) {
                         findPreference(PREF_AUTHENTICATION).setVisible(false);
                         findPreference(PREF_AUTODOWNLOAD).setVisible(false);
                         findPreference(PREF_EPISODE_FILTER).setVisible(false);
+                        findPreference(PREF_EDIT_FEED_URL).setVisible(false);
                     }
 
                     findPreference(PREF_SCREEN).setVisible(true);
                 }, error -> Log.d(TAG, Log.getStackTraceString(error)), () -> { });
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        EventBus.getDefault().register(this);
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        EventBus.getDefault().unregister(this);
     }
 
     @Override
@@ -273,6 +298,29 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
             new RenameFeedDialog(getActivity(), feed).show();
             return true;
         });
+        findPreference(PREF_EDIT_FEED_URL).setOnPreferenceClickListener(preference -> {
+            new EditUrlSettingsDialog(getActivity(), feed) {
+                @Override
+                protected void setUrl(String url) {
+                    feed.setDownloadUrl(url);
+                }
+            }.show();
+            return true;
+        });
+        findPreference(PREF_RECONNECT_LOCAL_FOLDER).setOnPreferenceClickListener(preference -> {
+            MaterialAlertDialogBuilder alert = new MaterialAlertDialogBuilder(getContext());
+            alert.setMessage(R.string.reconnect_local_folder_warning);
+            alert.setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                try {
+                    addLocalFolderLauncher.launch(null);
+                } catch (ActivityNotFoundException e) {
+                    Log.e(TAG, "No activity found. Should never happen...");
+                }
+            });
+            alert.setNegativeButton(android.R.string.cancel, null);
+            alert.show();
+            return true;
+        });
         findPreference(PREF_FEED_PRIORITY).setOnPreferenceClickListener(preference -> {
             showPriorityDialog();
             return true;
@@ -299,7 +347,6 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
                     feedPreferences.setFeedPriority(priority);
                     DBWriter.setFeedPreferences(feedPreferences);
                     updateFeedPrioritySummary();
-                    EventBus.getDefault().post(new UnreadItemsUpdateEvent());
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
@@ -371,48 +418,55 @@ public class FeedSettingsPreferenceFragment extends PreferenceFragmentCompat {
         autoDownloadPreference.setValue("" + feedPreferences.getAutoDownload().code);
     }
 
-    private boolean showPlaybackSpeedDialog(Preference preference) {
-        PlaybackSpeedFeedSettingDialogBinding viewBinding =
-                PlaybackSpeedFeedSettingDialogBinding.inflate(getLayoutInflater());
-        viewBinding.seekBar.setProgressChangedListener(speed ->
-                viewBinding.currentSpeedLabel.setText(String.format(Locale.getDefault(), "%.2fx", speed)));
-        viewBinding.useGlobalCheckbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            viewBinding.seekBar.setEnabled(!isChecked);
-            viewBinding.seekBar.setAlpha(isChecked ? 0.4f : 1f);
-            viewBinding.currentSpeedLabel.setAlpha(isChecked ? 0.4f : 1f);
+    private void addLocalFolderResult(final Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        if (feed == null) {
+            return;
+        }
+        Completable.fromAction(() -> {
+            getActivity().getContentResolver()
+                    .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            DocumentFile documentFile = DocumentFile.fromTreeUri(getContext(), uri);
+            if (documentFile == null) {
+                throw new IllegalArgumentException("Unable to retrieve document tree");
+            }
+            feed.setDownloadUrl(Feed.PREFIX_LOCAL_FOLDER + uri.toString());
+            FeedDatabaseWriter.updateFeed(getContext(), feed, false);
+        })
+                .subscribeOn(Schedulers.computation())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        () -> EventBus.getDefault().post(new MessageEvent(getString(android.R.string.ok))),
+                        error -> EventBus.getDefault().post(new MessageEvent(error.getLocalizedMessage())));
+    }
 
-            viewBinding.skipSilenceFeed.setEnabled(!isChecked);
-            viewBinding.skipSilenceFeed.setAlpha(isChecked ? 0.4f : 1f);
-        });
-        float speed = feedPreferences.getFeedPlaybackSpeed();
-        FeedPreferences.SkipSilence skipSilence = feedPreferences.getFeedSkipSilence();
-        boolean isGlobal = speed == FeedPreferences.SPEED_USE_GLOBAL;
-        viewBinding.useGlobalCheckbox.setChecked(isGlobal);
-        viewBinding.seekBar.updateSpeed(isGlobal ? 1 : speed);
-        viewBinding.skipSilenceFeed.setChecked(!isGlobal
-                && skipSilence == FeedPreferences.SkipSilence.AGGRESSIVE);
-        new MaterialAlertDialogBuilder(getContext())
-                .setTitle(R.string.playback_speed)
-                .setView(viewBinding.getRoot())
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    float newSpeed = viewBinding.useGlobalCheckbox.isChecked()
-                            ? FeedPreferences.SPEED_USE_GLOBAL : viewBinding.seekBar.getCurrentSpeed();
-                    feedPreferences.setFeedPlaybackSpeed(newSpeed);
-                    FeedPreferences.SkipSilence newSkipSilence;
-                    if (viewBinding.useGlobalCheckbox.isChecked()) {
-                        newSkipSilence = FeedPreferences.SkipSilence.GLOBAL;
-                    } else if (viewBinding.skipSilenceFeed.isChecked()) {
-                        newSkipSilence = FeedPreferences.SkipSilence.AGGRESSIVE;
-                    } else {
-                        newSkipSilence = FeedPreferences.SkipSilence.OFF;
-                    }
-                    feedPreferences.setFeedSkipSilence(newSkipSilence);
-                    DBWriter.setFeedPreferences(feedPreferences);
-                    EventBus.getDefault().post(new SpeedPresetChangedEvent(feedPreferences.getFeedPlaybackSpeed(),
-                            feed.getId(), feedPreferences.getFeedSkipSilence()));
-                })
-                .setNegativeButton(R.string.cancel_label, null)
-                .show();
+    private static class AddLocalFolder extends ActivityResultContracts.OpenDocumentTree {
+        @NonNull
+        @Override
+        public Intent createIntent(@NonNull final Context context, @Nullable final Uri input) {
+            return super.createIntent(context, input)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        }
+    }
+
+    private boolean showPlaybackSpeedDialog(Preference preference) {
+        FeedPlaybackSpeedDialog.newInstance(new long[] {feed.getId()},
+                feedPreferences.getFeedPlaybackSpeed(), feedPreferences.getFeedSkipSilence())
+                .show(getParentFragmentManager(), FeedPlaybackSpeedDialog.TAG);
         return true;
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onSpeedPresetChanged(SpeedPresetChangedEvent event) {
+        if (feed == null || event.getFeedId() != feed.getId()) {
+            return;
+        }
+        feedPreferences.setFeedPlaybackSpeed(event.getSpeed());
+        feedPreferences.setFeedSkipSilence(event.getSkipSilence());
     }
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="player_widget_night" type="layout">@layout/player_widget</item>
+    <item name="player_widget_large_night" type="layout">@layout/player_widget_large</item>
+</resources>

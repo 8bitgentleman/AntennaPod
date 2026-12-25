@@ -9,6 +9,9 @@ import android.util.AttributeSet;
 import de.danoeh.antennapod.R;
 import de.danoeh.antennapod.ui.common.ThemeUtils;
 
+import java.util.Collections;
+import java.util.List;
+
 public class ChapterSeekBar extends androidx.appcompat.widget.AppCompatSeekBar {
 
     private float top;
@@ -19,9 +22,12 @@ public class ChapterSeekBar extends androidx.appcompat.widget.AppCompatSeekBar {
     private float progressPrimary;
     private float progressSecondary;
     private float[] dividerPos;
+    private List<Float> highlightPos = Collections.emptyList();
     private boolean isHighlighted = false;
     private final Paint paintBackground = new Paint();
     private final Paint paintProgressPrimary = new Paint();
+    private final Paint paintHighlight = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paintHighlightRing = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public ChapterSeekBar(Context context) {
         super(context);
@@ -46,6 +52,8 @@ public class ChapterSeekBar extends androidx.appcompat.widget.AppCompatSeekBar {
         paintBackground.setColor(ThemeUtils.getColorFromAttr(getContext(), R.attr.colorSurfaceVariant));
         paintBackground.setAlpha(128);
         paintProgressPrimary.setColor(ThemeUtils.getColorFromAttr(getContext(), R.attr.colorPrimary));
+        paintHighlight.setColor(ThemeUtils.getColorFromAttr(getContext(), R.attr.colorTertiary));
+        paintHighlightRing.setColor(ThemeUtils.getColorFromAttr(getContext(), R.attr.colorSurface));
     }
 
     /**
@@ -61,6 +69,15 @@ public class ChapterSeekBar extends androidx.appcompat.widget.AppCompatSeekBar {
         } else {
             this.dividerPos = null;
         }
+        invalidate();
+    }
+
+    /**
+     * Sets the relative positions of the highlight dots.
+     * @param highlightPos of the highlights relative to the duration of the media.
+     */
+    public void setHighlightPos(final List<Float> highlightPos) {
+        this.highlightPos = highlightPos;
         invalidate();
     }
 
@@ -89,6 +106,7 @@ public class ChapterSeekBar extends androidx.appcompat.widget.AppCompatSeekBar {
         } else {
             drawProgressChapters(canvas);
         }
+        drawHighlights(canvas);
         drawThumb(canvas);
     }
 
@@ -135,6 +153,18 @@ public class ChapterSeekBar extends androidx.appcompat.widget.AppCompatSeekBar {
             } else {
                 canvas.drawRect(leftCurr, top, progressPrimary, bottom, paintProgressPrimary);
             }
+        }
+        canvas.restoreToCount(saveCount);
+    }
+
+    private void drawHighlights(Canvas canvas) {
+        final int saveCount = canvas.save();
+        canvas.translate(getPaddingLeft(), getPaddingTop());
+        for (float pos : highlightPos) {
+            canvas.drawCircle(pos * width, center, density * 4.5f, paintHighlightRing);
+        }
+        for (float pos : highlightPos) {
+            canvas.drawCircle(pos * width, center, density * 3.0f, paintHighlight);
         }
         canvas.restoreToCount(saveCount);
     }

@@ -1,10 +1,11 @@
 package de.danoeh.antennapod.net.common;
 
+import android.text.TextUtils;
 import android.util.Log;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import okhttp3.Request;
 import okhttp3.Response;
-import okhttp3.internal.http.StatusLine;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -13,6 +14,7 @@ import java.util.Collections;
 
 public abstract class RedirectChecker {
     private static final String TAG = "RedirectChecker";
+    private static final int HTTP_PERM_REDIRECT = 308;
 
     @Nullable
     public static String getNewUrlIfPermanentRedirect(Response response) {
@@ -29,7 +31,7 @@ public abstract class RedirectChecker {
         int firstCode = responses.get(0).code();
         String firstUrl = responses.get(0).request().url().toString();
         String secondUrl = responses.get(1).request().url().toString();
-        if (firstCode == HttpURLConnection.HTTP_MOVED_PERM || firstCode == StatusLine.HTTP_PERM_REDIRECT) {
+        if (firstCode == HttpURLConnection.HTTP_MOVED_PERM || firstCode == HTTP_PERM_REDIRECT) {
             Log.d(TAG, "Detected permanent redirect from " + firstUrl + " to " + secondUrl);
             return secondUrl;
         } else if (secondUrl.equals(firstUrl.replace("http://", "https://"))) {
@@ -49,5 +51,21 @@ public abstract class RedirectChecker {
             e.printStackTrace();
         }
         return null;
+    }
+
+    @NonNull
+    public static String getFinalUrl(@NonNull String url) {
+        if (TextUtils.isEmpty(url) || !url.startsWith("http")) {
+            return url;
+        }
+        try {
+            Request httpReq = new Request.Builder().url(url).head().build();
+            Response response = AntennapodHttpClient.getHttpClient().newCall(httpReq).execute();
+            response.close();
+            return response.request().url().toString();
+        } catch (IOException e) {
+            Log.e(TAG, "Failed to follow redirects for " + url + ": " + e.getMessage());
+            return url;
+        }
     }
 }

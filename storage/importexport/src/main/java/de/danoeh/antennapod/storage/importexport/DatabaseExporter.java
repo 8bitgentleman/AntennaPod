@@ -16,6 +16,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 public class DatabaseExporter {
     private static final String TAG = "DatabaseExporter";
@@ -42,24 +43,46 @@ public class DatabaseExporter {
         }
     }
 
-    public static int exportToStream(FileOutputStream outFileStream, Context context) throws IOException {
+    public static int exportToStream(OutputStream outFileStream, Context context) throws IOException {
         File currentDB = context.getDatabasePath(PodDBAdapter.DATABASE_NAME);
         if (!currentDB.exists()) {
             throw new IOException("Cannot access current database");
         }
-        try (InputStream src = new FileInputStream(currentDB)) {
-            return IOUtils.copy(src, outFileStream);
-        } catch (IOException e) {
+        File tempDB = context.getDatabasePath(TEMP_DB_NAME);
+        try {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            adapter.walCheckpoint();
+            adapter.close();
+            FileUtils.copyFile(currentDB, tempDB);
+            try (SQLiteDatabase tempDbHandle = SQLiteDatabase.openDatabase(
+                    tempDB.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY)) {
+                if (tempDbHandle.getVersion() != PodDBAdapter.VERSION) {
+                    throw new IOException("Database version mismatch. Expected: " + PodDBAdapter.VERSION
+                            + ", found: " + tempDbHandle.getVersion());
+                }
+            }
+            try (InputStream src = new FileInputStream(tempDB)) {
+                return IOUtils.copy(src, outFileStream);
+            }
+        } catch (IOException | SQLiteException e) {
             Log.e(TAG, Log.getStackTraceString(e));
             throw e;
+        } finally {
+            boolean deleted = tempDB.delete();
+            Log.d(TAG, "Deleted temp database file: " + deleted);
         }
     }
 
     public static void importBackup(Uri inputUri, Context context) throws IOException {
-        InputStream inputStream = null;
+        try (InputStream inputStream = context.getContentResolver().openInputStream(inputUri)) {
+            importBackup(inputStream, context);
+        }
+    }
+
+    static void importBackup(InputStream inputStream, Context context) throws IOException {
         try {
             File tempDB = context.getDatabasePath(TEMP_DB_NAME);
-            inputStream = context.getContentResolver().openInputStream(inputUri);
             FileUtils.copyInputStreamToFile(inputStream, tempDB);
 
             SQLiteDatabase db = SQLiteDatabase.openDatabase(tempDB.getAbsolutePath(),
@@ -70,16 +93,18 @@ public class DatabaseExporter {
             db.close();
 
             File currentDB = context.getDatabasePath(PodDBAdapter.DATABASE_NAME);
-            boolean success = currentDB.delete();
-            if (!success) {
+            if (!currentDB.delete()) {
                 throw new IOException("Unable to delete old database");
+            }
+            for (String suffix : new String[]{"-wal", "-shm", "-journal"}) {
+                File sidecarFile = new File(currentDB.getAbsolutePath() + suffix);
+                boolean success = sidecarFile.delete();
+                Log.d(TAG, "Deleting sidecar file: " + sidecarFile.getAbsolutePath() + ", success: " + success);
             }
             FileUtils.moveFile(tempDB, currentDB);
         } catch (IOException | SQLiteException e) {
             Log.e(TAG, Log.getStackTraceString(e));
             throw e;
-        } finally {
-            IOUtils.closeQuietly(inputStream);
         }
     }
 }

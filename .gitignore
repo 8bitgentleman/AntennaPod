@@ -31,5 +31,8 @@ gradle.properties
 .vscode
 .cursor
 *.hprof
+.kotlin
+.claude
+.cursor
 feature/highlight/libs/*.aar
 /inspo

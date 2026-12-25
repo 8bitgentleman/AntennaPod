@@ -167,22 +167,6 @@
         </activity>
 
         <activity
-            android:name=".ui.screen.playback.video.VideoplayerActivity"
-            android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
-            android:supportsPictureInPicture="true"
-            android:screenOrientation="sensorLandscape"
-            android:exported="false"
-            tools:ignore="DiscouragedApi">
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value="de.danoeh.antennapod.activity.MainActivity"/>
-            <intent-filter>
-                <action android:name="de.danoeh.antennapod.intents.VIDEO_PLAYER" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
-        <activity
             android:name=".ui.screen.playback.video.Media3VideoPlayerActivity"
             android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
             android:supportsPictureInPicture="true"
@@ -241,6 +225,18 @@
 
                 <data android:host="antennapod.org" />
                 <data android:pathPrefix="/deeplink/subscribe" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:host="antennapod.org" />
+                <data android:pathPrefix="/deeplink/episode" />
                 <data android:scheme="http" />
                 <data android:scheme="https" />
             </intent-filter>

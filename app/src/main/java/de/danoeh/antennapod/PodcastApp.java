@@ -5,14 +5,8 @@ import android.util.Log;
 
 import com.google.android.material.color.DynamicColors;
 
-import androidx.work.Constraints;
-import androidx.work.ExistingWorkPolicy;
-import androidx.work.NetworkType;
-import androidx.work.OneTimeWorkRequest;
-import androidx.work.WorkManager;
-
+import de.danoeh.antennapod.feature.highlight.QuickCapture;
 import de.danoeh.antennapod.feature.highlight.ReadwisePreferences;
-import de.danoeh.antennapod.feature.highlight.ReadwiseSyncWorker;
 import de.danoeh.antennapod.feature.highlight.RoamPreferences;
 import de.danoeh.antennapod.feature.highlight.WhisperPreferences;
 
@@ -29,21 +23,12 @@ public class PodcastApp extends Application {
         ReadwisePreferences.init(this);
         RoamPreferences.init(this);
         WhisperPreferences.init(this);
-        WorkManager.getInstance(this).enqueueUniqueWork(
-                "readwise_retry",
-                ExistingWorkPolicy.KEEP,
-                new OneTimeWorkRequest.Builder(ReadwiseSyncWorker.class)
-                        .setConstraints(new Constraints.Builder()
-                                .setRequiredNetworkType(NetworkType.CONNECTED)
-                                .build())
-                        .build());
         Thread.setDefaultUncaughtExceptionHandler(new CrashReportExceptionHandler());
         RxJavaErrorHandlerSetup.setupRxJavaErrorHandler();
 
         try {
             // Robolectric calls onCreate for every test, which causes problems with static members
             EventBus.builder()
-                    .addIndex(new ApEventBusIndex())
                     .logNoSubscriberMessages(false)
                     .sendNoSubscriberEvent(false)
                     .installDefaultEventBus();
@@ -54,5 +39,6 @@ public class PodcastApp extends Application {
         DynamicColors.applyToActivitiesIfAvailable(this);
         ClientConfigurator.initialize(this);
         PreferenceUpgrader.checkUpgrades(this);
+        QuickCapture.init(this);
     }
 }

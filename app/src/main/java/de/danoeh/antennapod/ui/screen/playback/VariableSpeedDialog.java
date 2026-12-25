@@ -1,9 +1,11 @@
 package de.danoeh.antennapod.ui.screen.playback;
 
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.Pair;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,16 +15,23 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.snackbar.Snackbar;
 import de.danoeh.antennapod.R;
+import de.danoeh.antennapod.ui.common.ThemeUtils;
 import de.danoeh.antennapod.event.playback.SpeedChangedEvent;
-import de.danoeh.antennapod.playback.base.BuildConfig;
+import de.danoeh.antennapod.model.feed.FeedMedia;
+import de.danoeh.antennapod.model.feed.FeedPreferences;
 import de.danoeh.antennapod.playback.service.PlaybackController;
 import de.danoeh.antennapod.playback.service.internal.MediaLibrarySessionCallback;
+import de.danoeh.antennapod.storage.database.DBReader;
+import de.danoeh.antennapod.storage.preferences.PlaybackPreferences;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
-import de.danoeh.antennapod.ui.view.ItemOffsetDecoration;
+import de.danoeh.antennapod.ui.episodes.PlaybackSpeedUtils;
+import de.danoeh.antennapod.ui.common.ItemOffsetDecoration;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.disposables.Disposable;
@@ -40,8 +49,8 @@ import java.util.Locale;
 public class VariableSpeedDialog extends BottomSheetDialogFragment {
     private static final String TAG = "VariableSpeedDialog";
     private SpeedSelectionAdapter adapter;
-    private PlaybackController controller;
     private final List<Float> selectedSpeeds;
+    private float pendingDeleteSpeed = -1;
     private PlaybackSpeedSeekBar speedSeekBar;
     private Chip addCurrentSpeedChip;
     private CheckBox skipSilenceCheckbox;
@@ -56,13 +65,9 @@ public class VariableSpeedDialog extends BottomSheetDialogFragment {
     @Override
     public void onStart() {
         super.onStart();
-        controller = new PlaybackController(getActivity()) {
-            @Override
-            public void loadMediaInfo() {
-                VariableSpeedDialog.this.loadMediaInfo();
-            }
-        };
-        controller.init();
+        if (getDialog() instanceof BottomSheetDialog dialog) {
+            dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        }
         EventBus.getDefault().register(this);
         loadMediaInfo();
     }
@@ -70,8 +75,6 @@ public class VariableSpeedDialog extends BottomSheetDialogFragment {
     @Override
     public void onStop() {
         super.onStop();
-        controller.release();
-        controller = null;
         EventBus.getDefault().unregister(this);
         if (disposable != null) {
             disposable.dispose();
@@ -83,20 +86,16 @@ public class VariableSpeedDialog extends BottomSheetDialogFragment {
             disposable.dispose();
         }
         disposable = Observable.fromCallable(() -> {
-            if (controller == null) {
-                return null;
-            }
-            // Make sure the media is loaded in case getCurrentPlaybackSpeedMultiplier has to access it
-            return controller.getMedia();
+            FeedMedia media = DBReader.getFeedMedia(PlaybackPreferences.getCurrentlyPlayingFeedMediaId());
+            return new Pair<>(PlaybackSpeedUtils.getCurrentPlaybackSpeed(media),
+                    PlaybackSpeedUtils.getCurrentSkipSilencePreference(media)
+                            == FeedPreferences.SkipSilence.AGGRESSIVE);
         })
-                .subscribeOn(Schedulers.io())
+                .subscribeOn(Schedulers.computation())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(pair -> {
-                    if (controller == null) {
-                        return;
-                    }
-                    updateSpeed(new SpeedChangedEvent(controller.getCurrentPlaybackSpeedMultiplier()));
-                    updateSkipSilence(controller.getCurrentPlaybackSkipSilence());
+                    updateSpeed(new SpeedChangedEvent(pair.first));
+                    updateSkipSilence(pair.second);
                 }, error -> Log.e(TAG, Log.getStackTraceString(error)));
 
     }
@@ -119,12 +118,8 @@ public class VariableSpeedDialog extends BottomSheetDialogFragment {
         speedSeekBar = root.findViewById(R.id.speed_seek_bar);
         speedSeekBar.setProgressChangedListener(multiplier -> {
             UserPreferences.setPlaybackSpeed(multiplier);
-            if (BuildConfig.USE_MEDIA3_PLAYBACK_SERVICE) {
-                PlaybackController.bindToMedia3Service(getContext(),
-                        controller -> controller.setPlaybackSpeed(multiplier));
-            } else if (controller != null) {
-                controller.setPlaybackSpeed(multiplier);
-            }
+            PlaybackController.bindToMedia3Service(getContext(),
+                    controller -> controller.setPlaybackSpeed(multiplier));
         });
         RecyclerView selectedSpeedsGrid = root.findViewById(R.id.selected_speeds_grid);
         selectedSpeedsGrid.setLayoutManager(new GridLayoutManager(getContext(), 3));
@@ -142,15 +137,12 @@ public class VariableSpeedDialog extends BottomSheetDialogFragment {
 
         skipSilenceCheckbox = root.findViewById(R.id.skipSilence);
         skipSilenceCheckbox.setChecked(UserPreferences.isSkipSilence());
-        skipSilenceCheckbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
+        skipSilenceCheckbox.setOnClickListener(v -> {
+            boolean isChecked = skipSilenceCheckbox.isChecked();
             UserPreferences.setSkipSilence(isChecked);
-            if (BuildConfig.USE_MEDIA3_PLAYBACK_SERVICE) {
-                PlaybackController.bindToMedia3Service(getContext(), mediaController ->
-                        mediaController.sendCustomCommand(MediaLibrarySessionCallback.SESSION_COMMAND_SKIP_SILENCE,
-                                MediaLibrarySessionCallback.createBundle(isChecked)));
-            } else if (controller != null) {
-                controller.setSkipSilence(isChecked);
-            }
+            PlaybackController.bindToMedia3Service(getContext(), mediaController ->
+                    mediaController.sendCustomCommand(MediaLibrarySessionCallback.SESSION_COMMAND_SKIP_SILENCE,
+                            MediaLibrarySessionCallback.createBundle(isChecked)));
         });
         return root;
     }
@@ -175,6 +167,7 @@ public class VariableSpeedDialog extends BottomSheetDialogFragment {
         public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             Chip chip = new Chip(getContext());
             chip.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            chip.setChipStrokeWidth(0);
             return new ViewHolder(chip);
         }
 
@@ -183,23 +176,41 @@ public class VariableSpeedDialog extends BottomSheetDialogFragment {
             float speed = selectedSpeeds.get(position);
 
             holder.chip.setText(String.format(Locale.getDefault(), "%1$.2f", speed));
+            if (pendingDeleteSpeed == speed) {
+                holder.chip.setChipBackgroundColor(ColorStateList.valueOf(
+                        ThemeUtils.getColorFromAttr(holder.chip.getContext(), R.attr.colorErrorContainer)));
+                int onError = ThemeUtils.getColorFromAttr(holder.chip.getContext(), R.attr.colorOnErrorContainer);
+                holder.chip.setTextColor(onError);
+                holder.chip.setChipIconResource(R.drawable.ic_delete);
+                holder.chip.setChipIconTint(ColorStateList.valueOf(onError));
+            } else {
+                holder.chip.setChipBackgroundColor(ColorStateList.valueOf(
+                        ThemeUtils.getColorFromAttr(holder.chip.getContext(), R.attr.colorSecondaryContainer)));
+                holder.chip.setChipIcon(null);
+                holder.chip.setTextColor(ThemeUtils.getColorFromAttr(
+                        holder.chip.getContext(), R.attr.colorOnSecondaryContainer));
+            }
             holder.chip.setOnLongClickListener(v -> {
-                selectedSpeeds.remove(speed);
-                UserPreferences.setPlaybackSpeedArray(selectedSpeeds);
+                if (pendingDeleteSpeed == speed) {
+                    pendingDeleteSpeed = -1;
+                } else {
+                    pendingDeleteSpeed = speed;
+                }
                 notifyDataSetChanged();
                 return true;
             });
             holder.chip.setOnClickListener(v -> {
+                if (pendingDeleteSpeed == speed) {
+                    selectedSpeeds.remove(speed);
+                    UserPreferences.setPlaybackSpeedArray(selectedSpeeds);
+                    pendingDeleteSpeed = -1;
+                    notifyDataSetChanged();
+                    return;
+                }
                 UserPreferences.setPlaybackSpeed(speed);
-                new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                    if (BuildConfig.USE_MEDIA3_PLAYBACK_SERVICE) {
-                        PlaybackController.bindToMedia3Service(getContext(),
-                                controller -> controller.setPlaybackSpeed(speed));
-                    } else if (controller != null) {
-                        controller.setPlaybackSpeed(speed);
-                    }
-                    dismiss();
-                }, 200);
+                PlaybackController.bindToMedia3Service(getContext(),
+                        controller -> controller.setPlaybackSpeed(speed));
+                new Handler(Looper.getMainLooper()).postDelayed(() -> dismiss(), 200);
             });
         }
 

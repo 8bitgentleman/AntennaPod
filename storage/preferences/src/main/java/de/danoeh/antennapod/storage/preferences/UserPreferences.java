@@ -9,7 +9,6 @@ import android.view.KeyEvent;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.app.NotificationCompat;
 import androidx.preference.PreferenceManager;
 
 import de.danoeh.antennapod.model.feed.FeedOrder;
@@ -51,10 +50,9 @@ public abstract class UserPreferences {
     public static final String PREF_DRAWER_ITEM_ORDER = "prefDrawerItemOrder";
     public static final String PREF_DRAWER_FEED_ORDER = "prefDrawerFeedOrder";
     public static final String PREF_DRAWER_FEED_COUNTER = "prefDrawerFeedIndicator";
-    public static final String PREF_EXPANDED_NOTIFICATION = "prefExpandNotify";
     public static final String PREF_USE_EPISODE_COVER = "prefEpisodeCover";
     public static final String PREF_SHOW_TIME_LEFT = "showTimeLeft";
-    private static final String PREF_PERSISTENT_NOTIFICATION = "prefPersistNotify";
+    public static final String PREF_PERSISTENT_NOTIFICATION = "prefPersistNotify";
     public static final String PREF_FULL_NOTIFICATION_BUTTONS = "prefFullNotificationButtons";
     private static final String PREF_SHOW_DOWNLOAD_REPORT = "prefShowDownloadReport";
     public static final String PREF_DEFAULT_PAGE = "prefDefaultPage";
@@ -62,6 +60,9 @@ public abstract class UserPreferences {
     public static final String PREF_SUBSCRIPTION_TITLE = "prefSubscriptionTitle";
     public static final String PREF_BACK_OPENS_DRAWER = "prefBackButtonOpensDrawer";
     public static final String PREF_BOTTOM_NAVIGATION = "prefBottomNavigation";
+    private static final String PREF_PARENTAL_CONTROL_PASSWORD = "prefParentalControlPassword";
+    public static final String PREF_PARENTAL_CONTROL_ENABLED = "prefParentalControlEnabled";
+    public static final String PREF_PARENTAL_CONTROL_REQUIRE_SUBSCRIBE = "prefParentalControlRequireSubscribe";
 
     public static final String PREF_GLOBAL_DEFAULT_SORTED_ORDER = "prefGlobalDefaultSortedOrder";
     public static final String PREF_QUEUE_KEEP_SORTED = "prefQueueKeepSorted";
@@ -115,6 +116,7 @@ public abstract class UserPreferences {
     public static final String PREF_DELETE_REMOVES_FROM_QUEUE = "prefDeleteRemovesFromQueue";
     public static final String PREF_DOWNLOADS_BUTTON_ACTION = "prefDownloadsButtonAction";
     private static final String PREF_AUTOMATIC_EXPORT_FOLDER = "prefAutomaticExportFolder";
+    private static final String PREF_FIRST_SUBSCRIPTION_TIME = "prefFirstSubscriptionTime";
 
     // Mediaplayer
     private static final String PREF_PLAYBACK_SPEED = "prefPlaybackSpeed";
@@ -134,6 +136,7 @@ public abstract class UserPreferences {
     public static final int NOTIFICATION_BUTTON_NEXT_CHAPTER = 3;
     public static final int NOTIFICATION_BUTTON_PLAYBACK_SPEED = 4;
     public static final int NOTIFICATION_BUTTON_SLEEP_TIMER = 5;
+    public static final int NOTIFICATION_BUTTON_HIGHLIGHT = 6;
     public static final int EPISODE_CACHE_SIZE_UNLIMITED = -1;
     public static final String DEFAULT_PAGE_REMEMBER = "remember";
 
@@ -183,6 +186,27 @@ public abstract class UserPreferences {
         }
     }
 
+    public static boolean isParentalControlPasswordSet() {
+        return prefs.contains(PREF_PARENTAL_CONTROL_PASSWORD);
+    }
+
+    public static boolean verifyParentalControlPassword(String password) {
+        String stored = prefs.getString(PREF_PARENTAL_CONTROL_PASSWORD, null);
+        return stored != null && stored.equals(password);
+    }
+
+    public static void setParentalControlPassword(String password) {
+        prefs.edit().putString(PREF_PARENTAL_CONTROL_PASSWORD, password).apply();
+    }
+
+    public static void clearParentalControlPassword() {
+        prefs.edit().remove(PREF_PARENTAL_CONTROL_PASSWORD).apply();
+    }
+
+    public static boolean isParentalControlRequireSubscribeSet() {
+        return prefs.getBoolean(PREF_PARENTAL_CONTROL_REQUIRE_SUBSCRIBE, true);
+    }
+
     public static boolean getIsBlackTheme() {
         return prefs.getBoolean(PREF_THEME_BLACK, false);
     }
@@ -226,7 +250,7 @@ public abstract class UserPreferences {
     public static List<Integer> getFullNotificationButtons() {
         String[] buttons = TextUtils.split(
                 prefs.getString(PREF_FULL_NOTIFICATION_BUTTONS,
-                NOTIFICATION_BUTTON_SKIP + "," + NOTIFICATION_BUTTON_PLAYBACK_SPEED), ",");
+                NOTIFICATION_BUTTON_SKIP + "," + NOTIFICATION_BUTTON_HIGHLIGHT), ",");
 
         List<Integer> notificationButtons = new ArrayList<>();
         for (String button : buttons) {
@@ -262,6 +286,10 @@ public abstract class UserPreferences {
 
     public static boolean showSleepTimerOnFullNotification() {
         return showButtonOnFullNotification(NOTIFICATION_BUTTON_SLEEP_TIMER);
+    }
+
+    public static boolean showHighlightOnFullNotification() {
+        return showButtonOnFullNotification(NOTIFICATION_BUTTON_HIGHLIGHT);
     }
 
     public static FeedOrder getFeedOrder() {
@@ -313,19 +341,6 @@ public abstract class UserPreferences {
 
     public static void setAutomaticExportFolder(@Nullable String folder) {
         prefs.edit().putString(PREF_AUTOMATIC_EXPORT_FOLDER, folder).apply();
-    }
-
-    /**
-     * Returns notification priority.
-     *
-     * @return NotificationCompat.PRIORITY_MAX or NotificationCompat.PRIORITY_DEFAULT
-     */
-    public static int getNotifyPriority() {
-        if (prefs.getBoolean(PREF_EXPANDED_NOTIFICATION, false)) {
-            return NotificationCompat.PRIORITY_MAX;
-        } else {
-            return NotificationCompat.PRIORITY_DEFAULT;
-        }
     }
 
     /**
@@ -821,6 +836,14 @@ public abstract class UserPreferences {
         String str = prefs.getString(PREF_NEW_EPISODES_ACTION,
                 "" + FeedPreferences.NewEpisodesAction.ADD_TO_INBOX.code);
         return FeedPreferences.NewEpisodesAction.fromCode(Integer.parseInt(str));
+    }
+
+    public static long getFirstSubscriptionTime() {
+        return prefs.getLong(PREF_FIRST_SUBSCRIPTION_TIME, 0);
+    }
+
+    public static void setFirstSubscriptionTime(long time) {
+        prefs.edit().putLong(PREF_FIRST_SUBSCRIPTION_TIME, time).apply();
     }
 
     /**

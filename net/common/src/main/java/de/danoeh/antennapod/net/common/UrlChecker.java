@@ -4,12 +4,16 @@ import android.net.Uri;
 import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import android.util.Log;
+import android.util.Patterns;
+import okhttp3.HttpUrl;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Provides methods for checking and editing a URL.
@@ -29,6 +33,36 @@ public final class UrlChecker {
 
     private static final String AP_SUBSCRIBE = "antennapod-subscribe://";
     private static final String AP_SUBSCRIBE_DEEPLINK = "antennapod.org/deeplink/subscribe";
+    private static final String AP_EPISODE_DEEPLINK = "antennapod.org/deeplink/episode";
+    private static final String AP_SUBSCRIBE_EPISODE = "antennapod-subscribe://episode";
+    private static final Pattern AP_DEEPLINK_IN_TEXT = Pattern.compile(
+            "https?://(www\\.)?antennapod\\.org/deeplink/\\S+", Pattern.CASE_INSENSITIVE);
+
+    public static String extractDeeplink(String text) {
+        if (text == null) {
+            return null;
+        }
+        Matcher matcher = AP_DEEPLINK_IN_TEXT.matcher(text);
+        return matcher.find() ? matcher.group() : text;
+    }
+
+    public static boolean isValidUrl(String url) {
+        String lowerCaseUrl = url.toLowerCase(Locale.ROOT);
+        return Patterns.WEB_URL.matcher(url).matches()
+                || ((lowerCaseUrl.startsWith("http://") || lowerCaseUrl.startsWith("https://"))
+                && HttpUrl.parse(url) != null);
+    }
+
+    public static boolean isValidHost(String host) {
+        if ("localhost".equals(host) || Patterns.DOMAIN_NAME.matcher(host).matches()) {
+            return true;
+        }
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        return host.contains(":") && host.matches("[0-9a-fA-F:.]+")
+                && HttpUrl.parse("http://[" + host + "]/") != null;
+    }
 
     /**
      * Checks if URL is valid and modifies it if necessary.
@@ -51,6 +85,9 @@ public final class UrlChecker {
         } else if (lowerCaseUrl.startsWith("itpc")) {
             Log.d(TAG, "Replacing itpc:// with http://");
             return prepareUrl(url.substring("itpc://".length()));
+        } else if (isEpisodeDeeplink(url)) {
+            String query = Uri.parse(url).getQueryParameter("url");
+            return query == null ? url : prepareUrl(query);
         } else if (lowerCaseUrl.startsWith(AP_SUBSCRIBE)) {
             Log.d(TAG, "Removing antennapod-subscribe://");
             return prepareUrl(url.substring(AP_SUBSCRIBE.length()));
@@ -63,7 +100,7 @@ public final class UrlChecker {
                 return prepareUrl(query);
             }
         } else if (lowerCaseUrl.contains("subscribeonandroid.com")) {
-            return prepareUrl(url.replaceFirst("((www.)?(subscribeonandroid.com/))", ""));
+            return prepareUrl(url.replaceFirst("(?i)((www.)?(subscribeonandroid.com/))", ""));
         } else if (!(lowerCaseUrl.startsWith("http://") || lowerCaseUrl.startsWith("https://"))) {
             Log.d(TAG, "Adding http:// at the beginning of the URL");
             return "http://" + url;
@@ -73,8 +110,16 @@ public final class UrlChecker {
     }
 
     public static boolean isDeeplinkWithoutUrl(String url) {
-        return url.toLowerCase(Locale.ROOT).contains(AP_SUBSCRIBE_DEEPLINK)
+        String lowerCaseUrl = url.toLowerCase(Locale.ROOT);
+        return (lowerCaseUrl.contains(AP_SUBSCRIBE_DEEPLINK) || isEpisodeDeeplink(url))
                 && Uri.parse(url).getQueryParameter("url") == null;
+    }
+
+    public static boolean isEpisodeDeeplink(String url) {
+        String lowerCaseUrl = url.toLowerCase(Locale.ROOT);
+        return lowerCaseUrl.contains(AP_EPISODE_DEEPLINK)
+                || lowerCaseUrl.equals(AP_SUBSCRIBE_EPISODE) // In case the parameters got lost
+                || lowerCaseUrl.startsWith(AP_SUBSCRIBE_EPISODE + "?");
     }
 
     /**

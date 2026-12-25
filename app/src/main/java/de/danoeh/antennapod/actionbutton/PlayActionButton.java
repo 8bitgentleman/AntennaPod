@@ -5,7 +5,7 @@ import android.util.Log;
 import androidx.annotation.DrawableRes;
 import androidx.annotation.StringRes;
 import de.danoeh.antennapod.R;
-import de.danoeh.antennapod.playback.service.PlaybackService;
+import de.danoeh.antennapod.playback.service.PlaybackServiceInterface;
 import de.danoeh.antennapod.playback.service.PlaybackServiceStarter;
 import de.danoeh.antennapod.storage.database.DBWriter;
 import de.danoeh.antennapod.event.FeedItemEvent;
@@ -14,6 +14,8 @@ import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.playback.MediaType;
 import org.greenrobot.eventbus.EventBus;
+
+import java.util.Collections;
 
 public class PlayActionButton extends ItemActionButton {
     private static final String TAG = "PlayActionButton";
@@ -45,16 +47,14 @@ public class PlayActionButton extends ItemActionButton {
             media.setDownloaded(false, 0);
             media.setLocalFileUrl(null);
             DBWriter.setMediaDownloadInformation(media);
-            EventBus.getDefault().post(FeedItemEvent.updated(media.getItem()));
+            EventBus.getDefault().post(new FeedItemEvent(Collections.singletonList(media.getItem()), false));
             EventBus.getDefault().post(new MessageEvent(context.getString(R.string.error_file_not_found)));
             return;
         }
-        new PlaybackServiceStarter(context, media)
-                .callEvenIfRunning(true)
-                .start();
+        new PlaybackServiceStarter(context, media).start();
 
         if (media.getMediaType() == MediaType.VIDEO) {
-            context.startActivity(PlaybackService.getPlayerActivityIntent(context, media));
+            context.startActivity(PlaybackServiceInterface.getPlayerActivityIntent(context, media));
         }
     }
 }

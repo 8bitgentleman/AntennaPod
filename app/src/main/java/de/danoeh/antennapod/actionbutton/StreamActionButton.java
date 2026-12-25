@@ -9,11 +9,9 @@ import de.danoeh.antennapod.R;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.playback.MediaType;
-import de.danoeh.antennapod.playback.service.PlaybackService;
+import de.danoeh.antennapod.playback.service.PlaybackServiceInterface;
 import de.danoeh.antennapod.playback.service.PlaybackServiceStarter;
 import de.danoeh.antennapod.storage.preferences.UsageStatistics;
-import de.danoeh.antennapod.net.common.NetworkUtils;
-import de.danoeh.antennapod.ui.StreamingConfirmationDialog;
 
 public class StreamActionButton extends ItemActionButton {
 
@@ -41,16 +39,10 @@ public class StreamActionButton extends ItemActionButton {
         }
         UsageStatistics.logAction(UsageStatistics.ACTION_STREAM);
 
-        if (!NetworkUtils.isStreamingAllowed()) {
-            new StreamingConfirmationDialog(context, media).show();
-            return;
-        }
-        new PlaybackServiceStarter(context, media)
-                .callEvenIfRunning(true)
-                .start();
+        new PlaybackServiceStarter(context, media).start();
 
         if (media.getMediaType() == MediaType.VIDEO) {
-            context.startActivity(PlaybackService.getPlayerActivityIntent(context, media));
+            context.startActivity(PlaybackServiceInterface.getPlayerActivityIntent(context, media));
         }
     }
 }

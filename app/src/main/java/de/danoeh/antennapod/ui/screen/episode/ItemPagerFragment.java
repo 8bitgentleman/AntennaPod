@@ -13,10 +13,6 @@ import androidx.fragment.app.Fragment;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 
-import de.danoeh.antennapod.event.UnreadItemsUpdateEvent;
-import de.danoeh.antennapod.model.feed.Feed;
-import de.danoeh.antennapod.ui.appstartintent.MainActivityStarter;
-import de.danoeh.antennapod.ui.appstartintent.OnlineFeedviewActivityStarter;
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
@@ -25,6 +21,7 @@ import de.danoeh.antennapod.R;
 import de.danoeh.antennapod.event.FeedItemEvent;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.storage.database.DBReader;
+import de.danoeh.antennapod.ui.episodes.FavoriteAnimation;
 import de.danoeh.antennapod.ui.episodeslist.FeedItemMenuHandler;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -42,6 +39,15 @@ public class ItemPagerFragment extends Fragment implements MaterialToolbar.OnMen
     private static final String ARG_FEEDITEM_POS = "feeditem_pos";
     private static final String KEY_PAGER_ID = "pager_id";
     private ViewPager2 pager;
+
+    public static ItemPagerFragment newInstance(long itemId) {
+        ItemPagerFragment fragment = new ItemPagerFragment();
+        Bundle args = new Bundle();
+        args.putLongArray(ARG_FEEDITEMS, new long[]{itemId});
+        args.putInt(ARG_FEEDITEM_POS, 0);
+        fragment.setArguments(args);
+        return fragment;
+    }
 
     /**
      * Creates a new instance of an ItemPagerFragment.
@@ -113,7 +119,9 @@ public class ItemPagerFragment extends Fragment implements MaterialToolbar.OnMen
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putInt(KEY_PAGER_ID, pager.getId());
+        if (pager != null) {
+            outState.putInt(KEY_PAGER_ID, pager.getId());
+        }
     }
 
     @Override
@@ -131,7 +139,7 @@ public class ItemPagerFragment extends Fragment implements MaterialToolbar.OnMen
         }
 
         disposable = Observable.fromCallable(() -> DBReader.getFeedItem(itemId))
-                .subscribeOn(Schedulers.io())
+                .subscribeOn(Schedulers.computation())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
                     item = result;
@@ -150,41 +158,26 @@ public class ItemPagerFragment extends Fragment implements MaterialToolbar.OnMen
             FeedItemMenuHandler.onPrepareMenu(toolbar.getMenu(), Collections.singletonList(item),
                     R.id.mark_read_item, R.id.visit_website_item);
         }
+        FavoriteAnimation.animateIfNewlyFavorite(toolbar, R.id.remove_from_favorites_item, item);
     }
 
     @Override
     public boolean onMenuItemClick(MenuItem menuItem) {
-        if (menuItem.getItemId() == R.id.open_podcast) {
-            openPodcast();
-            return true;
-        }
         return FeedItemMenuHandler.onMenuItemClicked(this, menuItem.getItemId(), item);
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onEventMainThread(FeedItemEvent event) {
+        if (event.unreadStatusChanged && event.items.isEmpty()) {
+            refreshToolbarState();
+            return;
+        }
         for (FeedItem item : event.items) {
             if (this.item != null && this.item.getId() == item.getId()) {
                 this.item = item;
                 refreshToolbarState();
                 return;
             }
-        }
-    }
-
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    public void onEventMainThread(UnreadItemsUpdateEvent event) {
-        refreshToolbarState();
-    }
-
-    private void openPodcast() {
-        if (item == null) {
-            return;
-        }
-        if (item.getFeed().getState() == Feed.STATE_NOT_SUBSCRIBED) {
-            startActivity(new OnlineFeedviewActivityStarter(getContext(), item.getFeed().getDownloadUrl()).getIntent());
-        } else {
-            new MainActivityStarter(getContext()).withOpenFeed(item.getFeedId()).withClearTop().start();
         }
     }
 

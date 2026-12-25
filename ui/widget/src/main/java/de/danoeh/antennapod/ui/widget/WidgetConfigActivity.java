@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.ImageView;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import com.bumptech.glide.Glide;
@@ -55,8 +56,9 @@ public class WidgetConfigActivity extends ToolbarActivity {
         }
 
         opacityTextView = findViewById(R.id.widget_opacity_textView);
+        opacityTextView.setText(String.format(Locale.getDefault(), "%d%%", 100));
         opacitySeekBar = findViewById(R.id.widget_opacity_seekBar);
-        widgetPreview = findViewById(R.id.widgetLayout);
+        widgetPreview = findViewById(R.id.widget_config_preview);
         findViewById(R.id.butConfirm).setOnClickListener(v -> confirmCreateWidget());
         opacitySeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
 
@@ -64,7 +66,7 @@ public class WidgetConfigActivity extends ToolbarActivity {
             public void onProgressChanged(SeekBar seekBar, int i, boolean b) {
                 opacityTextView.setText(String.format(Locale.getDefault(), "%d%%", seekBar.getProgress()));
                 int color = getColorWithAlpha(PlayerWidget.DEFAULT_COLOR, opacitySeekBar.getProgress());
-                widgetPreview.setBackgroundColor(color);
+                ((ImageView) widgetPreview.findViewById(R.id.imgvGround)).setImageAlpha(Color.alpha(color));
             }
 
             @Override
@@ -74,16 +76,17 @@ public class WidgetConfigActivity extends ToolbarActivity {
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
             }
-
         });
 
-        widgetPreview.findViewById(R.id.txtNoPlaying).setVisibility(View.GONE);
         TextView title = widgetPreview.findViewById(R.id.txtvTitle);
-        title.setVisibility(View.VISIBLE);
         title.setText(R.string.app_name);
-        TextView progress = widgetPreview.findViewById(R.id.txtvProgress);
-        progress.setVisibility(View.VISIBLE);
-        progress.setText(R.string.position_default_label);
+        widgetPreview.findViewById(R.id.progressContainer).setVisibility(View.VISIBLE);
+        TextView position = widgetPreview.findViewById(R.id.txtvPosition);
+        position.setText(R.string.position_default_label);
+        TextView length = widgetPreview.findViewById(R.id.txtvLength);
+        length.setText(R.string.position_default_label);
+        ProgressBar progressBar = widgetPreview.findViewById(R.id.progressBar);
+        progressBar.setProgress(40);
 
         ckPlaybackSpeed = findViewById(R.id.ckPlaybackSpeed);
         ckPlaybackSpeed.setOnClickListener(v -> displayPreviewPanel());
@@ -100,11 +103,11 @@ public class WidgetConfigActivity extends ToolbarActivity {
     }
 
     private void setInitialState() {
+        ckPlaybackSpeed.setChecked(isButtonEnabled(PlayerWidget.KEY_WIDGET_PLAYBACK_SPEED));
+        ckRewind.setChecked(isButtonEnabled(PlayerWidget.KEY_WIDGET_REWIND));
+        ckFastForward.setChecked(isButtonEnabled(PlayerWidget.KEY_WIDGET_FAST_FORWARD));
+        ckSkip.setChecked(isButtonEnabled(PlayerWidget.KEY_WIDGET_SKIP));
         SharedPreferences prefs = getSharedPreferences(PlayerWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        ckPlaybackSpeed.setChecked(prefs.getBoolean(PlayerWidget.KEY_WIDGET_PLAYBACK_SPEED + appWidgetId, false));
-        ckRewind.setChecked(prefs.getBoolean(PlayerWidget.KEY_WIDGET_REWIND + appWidgetId, false));
-        ckFastForward.setChecked(prefs.getBoolean(PlayerWidget.KEY_WIDGET_FAST_FORWARD + appWidgetId, false));
-        ckSkip.setChecked(prefs.getBoolean(PlayerWidget.KEY_WIDGET_SKIP + appWidgetId, false));
         ckCoverAsBcg.setChecked(prefs.getBoolean(PlayerWidget.KEY_WIDGET_COVER_BACKGROUND + appWidgetId, false));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             int color = prefs.getInt(PlayerWidget.KEY_WIDGET_COLOR + appWidgetId, PlayerWidget.DEFAULT_COLOR);
@@ -115,12 +118,12 @@ public class WidgetConfigActivity extends ToolbarActivity {
         displayPreviewPanel();
     }
 
+    private boolean isButtonEnabled(String key) {
+        SharedPreferences prefs = getSharedPreferences(PlayerWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        return PlayerWidget.isButtonEnabled(prefs, key, appWidgetId);
+    }
+
     private void displayPreviewPanel() {
-        boolean showExtendedPreview =
-                ckPlaybackSpeed.isChecked() || ckRewind.isChecked() || ckFastForward.isChecked() || ckSkip.isChecked();
-        widgetPreview.findViewById(R.id.extendedButtonsContainer)
-                .setVisibility(showExtendedPreview ? View.VISIBLE : View.GONE);
-        widgetPreview.findViewById(R.id.butPlay).setVisibility(showExtendedPreview ? View.GONE : View.VISIBLE);
         widgetPreview.findViewById(R.id.butPlaybackSpeed)
                 .setVisibility(ckPlaybackSpeed.isChecked() ? View.VISIBLE : View.GONE);
         widgetPreview.findViewById(R.id.butFastForward)
@@ -137,9 +140,8 @@ public class WidgetConfigActivity extends ToolbarActivity {
         } else {
             widgetPreview.findViewById(R.id.imgvCover).setVisibility(View.VISIBLE);
             widgetPreview.findViewById(R.id.imgvBackground).setVisibility(View.GONE);
-            widgetPreview.findViewById(R.id.widgetLayout).setBackgroundColor(PlayerWidget.DEFAULT_COLOR);
             opacitySeekBar.setEnabled(true);
-            int radius = getResources().getDimensionPixelSize(R.dimen.widget_inner_radius);
+            int radius = getResources().getDimensionPixelSize(R.dimen.widget_cover_radius);
             loadCover(R.id.imgvCover, new RoundedCorners(radius));
         }
     }

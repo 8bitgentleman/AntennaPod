@@ -24,13 +24,19 @@ public class PreferenceUpgrader {
     private static final String PREF_CONFIGURED_VERSION = "version_code";
     private static final String PREF_NAME = "app_version";
 
+    private static final int LEGACY_FORK_VERSION = 3140097;
+    private static final int LEGACY_FORK_UPSTREAM_VERSION = 3110095;
+
     private static SharedPreferences prefs;
 
     public static void checkUpgrades(Context context) {
         prefs = PreferenceManager.getDefaultSharedPreferences(context);
         SharedPreferences upgraderPrefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         int oldVersion = upgraderPrefs.getInt(PREF_CONFIGURED_VERSION, -1);
-        int newVersion = BuildConfig.VERSION_CODE;
+        if (oldVersion == LEGACY_FORK_VERSION) {
+            oldVersion = LEGACY_FORK_UPSTREAM_VERSION;
+        }
+        int newVersion = BuildConfig.UPSTREAM_VERSION_CODE;
 
         if (oldVersion != newVersion) {
             CrashReportWriter.getFile().delete();
@@ -183,6 +189,9 @@ public class PreferenceUpgrader {
             // Migrate refresh interval from hours to minutes
             UserPreferences.setUpdateInterval(60L * UserPreferences.getUpdateInterval());
             FeedUpdateManager.getInstance().restartUpdateAlarm(context, true);
+        }
+        if (oldVersion < 3130000) {
+            UserPreferences.setBottomNavigationEnabled(true);
         }
     }
 }

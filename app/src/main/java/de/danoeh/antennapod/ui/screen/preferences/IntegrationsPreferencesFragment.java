@@ -7,12 +7,20 @@ import android.widget.Toast;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import de.danoeh.antennapod.R;
+import de.danoeh.antennapod.feature.highlight.HighlightSyncWorker;
 import de.danoeh.antennapod.feature.highlight.ReadwisePreferences;
 import de.danoeh.antennapod.feature.highlight.ReadwiseSyncService;
+import de.danoeh.antennapod.feature.highlight.RoamConnectionDialog;
 import de.danoeh.antennapod.feature.highlight.RoamPreferences;
+import de.danoeh.antennapod.feature.highlight.SyncResult;
 import de.danoeh.antennapod.ui.preferences.screen.AnimatedPreferenceFragment;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 
 public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment {
+    private Disposable validationDisposable;
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -23,6 +31,7 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
     @Override
     public void onStart() {
         super.onStart();
+        updateRoamSummary();
         ((PreferenceActivity) getActivity()).getSupportActionBar()
                 .setTitle(R.string.pref_screen_integrations_title);
     }
@@ -36,12 +45,10 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
             validateToken();
             return true;
         });
-        findPreference("pref_roam_graph").setOnPreferenceClickListener(preference -> {
-            showRoamGraphDialog();
-            return true;
-        });
-        findPreference("pref_roam_token").setOnPreferenceClickListener(preference -> {
-            showRoamTokenDialog();
+        getParentFragmentManager().setFragmentResultListener(RoamConnectionDialog.TAG, this,
+                (requestKey, result) -> updateRoamSummary());
+        findPreference("pref_roam_connection").setOnPreferenceClickListener(preference -> {
+            new RoamConnectionDialog().show(getParentFragmentManager(), RoamConnectionDialog.TAG);
             return true;
         });
     }
@@ -56,42 +63,21 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.pref_readwise_token_title)
                 .setView(editText)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        ReadwisePreferences.setApiToken(editText.getText().toString().trim()))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    ReadwisePreferences.setApiToken(editText.getText().toString().trim());
+                    HighlightSyncWorker.enqueue(requireContext());
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
-    private void showRoamGraphDialog() {
-        EditText editText = new EditText(requireContext());
-        String current = RoamPreferences.getGraphName();
-        if (current != null) {
-            editText.setText(current);
+    private void updateRoamSummary() {
+        String summary = getString(R.string.pref_roam_connection_sum);
+        if (RoamPreferences.isConfigured()) {
+            summary = RoamPreferences.canEdit() ? RoamPreferences.getGraphName()
+                    : getString(R.string.pref_roam_connection_append_only_sum, RoamPreferences.getGraphName());
         }
-        editText.setHint(R.string.roam_graph_name_hint);
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.pref_roam_graph_title)
-                .setView(editText)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        RoamPreferences.setGraphName(editText.getText().toString().trim()))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
-    }
-
-    private void showRoamTokenDialog() {
-        EditText editText = new EditText(requireContext());
-        String current = RoamPreferences.getApiToken();
-        if (current != null) {
-            editText.setText(current);
-        }
-        editText.setHint(R.string.roam_api_token_hint);
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.pref_roam_token_title)
-                .setView(editText)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        RoamPreferences.setApiToken(editText.getText().toString().trim()))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        findPreference("pref_roam_connection").setSummary(summary);
     }
 
     private void validateToken() {
@@ -101,24 +87,25 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
             return;
         }
         ReadwiseSyncService service = new ReadwiseSyncService(token);
-        new Thread(() -> service.validateToken(new ReadwiseSyncService.TokenValidationCallback() {
-            @Override
-            public void onValid() {
-                requireActivity().runOnUiThread(() ->
-                        Toast.makeText(getContext(), R.string.readwise_token_valid_toast, Toast.LENGTH_SHORT).show());
-            }
+        validationDisposable = Single.fromCallable(service::validateToken)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(result -> {
+                    int message = R.string.readwise_validation_failed_toast;
+                    if (result == SyncResult.SUCCESS) {
+                        message = R.string.readwise_token_valid_toast;
+                    } else if (result == SyncResult.ACCESS_DENIED) {
+                        message = R.string.readwise_token_invalid_toast;
+                    }
+                    Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                });
+    }
 
-            @Override
-            public void onInvalid() {
-                requireActivity().runOnUiThread(() ->
-                        Toast.makeText(getContext(), R.string.readwise_token_invalid_toast, Toast.LENGTH_SHORT).show());
-            }
-
-            @Override
-            public void onNetworkError(Exception e) {
-                requireActivity().runOnUiThread(() ->
-                        Toast.makeText(getContext(), R.string.readwise_token_invalid_toast, Toast.LENGTH_SHORT).show());
-            }
-        })).start();
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (validationDisposable != null) {
+            validationDisposable.dispose();
+        }
     }
 }

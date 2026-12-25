@@ -10,7 +10,7 @@
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="200dp"
+        android:layout_height="220dp"
         android:layout_gravity="center">
 
         <ImageView
@@ -24,10 +24,10 @@
         <include
             android:id="@+id/widget_config_preview"
             android:layout_width="match_parent"
-            android:layout_height="96dp"
+            android:layout_height="match_parent"
             android:layout_gravity="center"
             android:layout_margin="16dp"
-            layout="@layout/player_widget" />
+            layout="@layout/player_widget_large" />
 
     </FrameLayout>
 
@@ -60,9 +60,9 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="end"
-                    android:text="100%"
                     android:textSize="16sp"
-                    android:textColor="?android:attr/textColorSecondary" />
+                    android:textColor="?android:attr/textColorSecondary"
+                    tools:text="100%" />
 
             </LinearLayout>
 

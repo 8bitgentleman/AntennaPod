@@ -8,7 +8,6 @@
     <item name="share_url_item" type="id"/>
     <item name="go_to_position_item" type="id"/>
     <item name="drag_handle" type="id"/>
-    <item name="skip_episode_item" type="id"/>
     <item name="move_to_top_item" type="id"/>
     <item name="move_to_bottom_item" type="id"/>
 
@@ -18,6 +17,14 @@
     <item name="view_type_subscription_grid_without_title" type="id"/>
     <item name="view_type_subscription_list" type="id"/>
 
+    <!-- Home sections -->
+    <item name="home_section_echo" type="id"/>
+    <item name="home_section_queue" type="id"/>
+    <item name="home_section_inbox" type="id"/>
+    <item name="home_section_surprise" type="id"/>
+    <item name="home_section_subscriptions" type="id"/>
+    <item name="home_section_downloads" type="id"/>
+
     <!-- Bottom navigation -->
     <item name="bottom_navigation_home" type="id"/>
     <item name="bottom_navigation_queue" type="id"/>
@@ -25,6 +32,7 @@
     <item name="bottom_navigation_episodes" type="id"/>
     <item name="bottom_navigation_downloads" type="id"/>
     <item name="bottom_navigation_history" type="id"/>
+    <item name="bottom_navigation_favorites" type="id"/>
     <item name="bottom_navigation_addfeed" type="id"/>
     <item name="bottom_navigation_subscriptions" type="id"/>
     <item name="bottom_navigation_statistics" type="id"/>

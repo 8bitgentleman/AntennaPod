@@ -18,6 +18,78 @@ import static org.junit.Assert.assertTrue;
 public class UrlCheckerTest {
 
     @Test
+    public void testValidLocalhostUrl() {
+        assertTrue(UrlChecker.isValidUrl("http://localhost:8080/feed"));
+    }
+
+    @Test
+    public void testValidSingleLabelHostUrl() {
+        assertTrue(UrlChecker.isValidUrl("https://podcast-server/feed"));
+        assertTrue(UrlChecker.isValidUrl("HTTP://podcast-server/feed"));
+    }
+
+    @Test
+    public void testValidIpv6Url() {
+        assertTrue(UrlChecker.isValidUrl("http://[::1]:8080/feed"));
+    }
+
+    @Test
+    public void testValidUrl() {
+        assertTrue(UrlChecker.isValidUrl("https://example.com/feed"));
+        assertTrue(UrlChecker.isValidUrl("example.com/feed"));
+        assertTrue(UrlChecker.isValidUrl("http://192.168.1.2:8080/feed"));
+        assertTrue(UrlChecker.isValidUrl("192.168.1.2:8080/feed"));
+    }
+
+    @Test
+    public void testSearchQueryIsNotUrl() {
+        assertFalse(UrlChecker.isValidUrl("podcast"));
+        assertFalse(UrlChecker.isValidUrl("some podcast"));
+        assertFalse(UrlChecker.isValidUrl("podcast-server"));
+    }
+
+    @Test
+    public void testInvalidUrl() {
+        assertFalse(UrlChecker.isValidUrl(""));
+        assertFalse(UrlChecker.isValidUrl(" "));
+        assertFalse(UrlChecker.isValidUrl("not a url"));
+        assertFalse(UrlChecker.isValidUrl("http://"));
+        assertFalse(UrlChecker.isValidUrl("http:localhost/feed"));
+        assertFalse(UrlChecker.isValidUrl("http:/localhost/feed"));
+        assertFalse(UrlChecker.isValidUrl("http://localhost:invalid/feed"));
+        assertFalse(UrlChecker.isValidUrl("http://podcast server/feed"));
+    }
+
+    @Test
+    public void testValidHost() {
+        assertTrue(UrlChecker.isValidHost("localhost"));
+        assertTrue(UrlChecker.isValidHost("proxy.example.com"));
+        assertTrue(UrlChecker.isValidHost("127.0.0.1"));
+    }
+
+    @Test
+    public void testValidIpv6Host() {
+        assertTrue(UrlChecker.isValidHost("::"));
+        assertTrue(UrlChecker.isValidHost("[::]"));
+        assertTrue(UrlChecker.isValidHost("::1"));
+        assertTrue(UrlChecker.isValidHost("[::1]"));
+        assertTrue(UrlChecker.isValidHost("2001:db8::8a2e:370:7334"));
+        assertTrue(UrlChecker.isValidHost("::ffff:192.168.0.1"));
+    }
+
+    @Test
+    public void testInvalidHost() {
+        assertFalse(UrlChecker.isValidHost(""));
+        assertFalse(UrlChecker.isValidHost("proxy host"));
+        assertFalse(UrlChecker.isValidHost("127.0.0.1:9050"));
+        assertFalse(UrlChecker.isValidHost(":::"));
+        assertFalse(UrlChecker.isValidHost("1:2:3:4:5:6:7:8:9"));
+        assertFalse(UrlChecker.isValidHost("[::1"));
+        assertFalse(UrlChecker.isValidHost("[::1]:9050"));
+        assertFalse(UrlChecker.isValidHost("::1]/x[::1"));
+    }
+
+    @Test
     public void testCorrectURLHttp() {
         final String in = "http://example.com";
         final String out = UrlChecker.prepareUrl(in);
@@ -102,6 +174,30 @@ public class UrlCheckerTest {
     }
 
     @Test
+    public void testSubscribeOnAndroidUrl() {
+        assertEquals("https://Example.com/Feed?Token=AbC",
+                UrlChecker.prepareUrl("https://subscribeonandroid.com/Example.com/Feed?Token=AbC"));
+    }
+
+    @Test
+    public void testSubscribeOnAndroidUrlWithUppercaseHost() {
+        assertEquals("https://Example.com/Feed?Token=AbC",
+                UrlChecker.prepareUrl("https://SUBSCRIBEONANDROID.COM/Example.com/Feed?Token=AbC"));
+    }
+
+    @Test
+    public void testSubscribeOnAndroidUrlWithMixedCaseHost() {
+        assertEquals("https://Example.com/Feed?Token=AbC",
+                UrlChecker.prepareUrl("https://WwW.SuBsCrIbEoNaNdRoId.CoM/Example.com/Feed?Token=AbC"));
+    }
+
+    @Test
+    public void testSubscribeOnAndroidUrlWithoutScheme() {
+        assertEquals("http://Example.com/Feed?Token=AbC",
+                UrlChecker.prepareUrl("SUBSCRIBEONANDROID.COM/Example.com/Feed?Token=AbC"));
+    }
+
+    @Test
     public void testAntennaPodSubscribeDeeplink() throws UnsupportedEncodingException {
         final String feed = "http://example.org/podcast.rss";
         assertEquals(feed, UrlChecker.prepareUrl("https://antennapod.org/deeplink/subscribe?url=" + feed));
@@ -117,6 +213,69 @@ public class UrlCheckerTest {
         assertEquals(feed, UrlChecker.prepareUrl("https://antennapod.org/deeplink/subscribe?url=" + feed + "&title=a"));
         assertEquals(feed, UrlChecker.prepareUrl("https://antennapod.org/deeplink/subscribe?url="
                 + URLEncoder.encode(feed) + "&title=a"));
+    }
+
+    @Test
+    public void testAntennaPodEpisodeDeeplink() {
+        final String feed = "https://example.org/podcast.rss";
+        final String deepLink = "https://antennapod.org/deeplink/episode?url="
+                + URLEncoder.encode(feed) + "&eGuid=episode-123&eTitle=Episode&eDate=123456789";
+
+        assertEquals(feed, UrlChecker.prepareUrl(deepLink));
+        assertFalse(UrlChecker.isDeeplinkWithoutUrl(deepLink));
+    }
+
+    @Test
+    public void testExtractEpisodeDeeplinkFromShareText() {
+        final String deepLink = "https://antennapod.org/deeplink/episode?url=%68%74%74ps%3A%2F%2Fexample.org%2Ffeed"
+                + "&eTitle=Episode%3A%20One";
+        final String text = "Podcast: Episode: One\n\nAntennaPod episode link: " + deepLink
+                + "\n\nMedia file: https://example.org/episode.mp3";
+
+        String extracted = UrlChecker.extractDeeplink(text);
+        assertEquals(deepLink, extracted);
+        assertTrue(UrlChecker.isEpisodeDeeplink(extracted));
+        assertFalse(UrlChecker.isDeeplinkWithoutUrl(extracted));
+        assertEquals("https://example.org/feed", UrlChecker.prepareUrl(extracted));
+    }
+
+    @Test
+    public void testExtractSubscribeDeeplinkFromShareText() {
+        final String deepLink = "https://antennapod.org/deeplink/subscribe/?url=%68%74%74ps%3A%2F%2Fexample.org%2Ffeed"
+                + "&title=Podcast%3A+Title";
+        final String text = "Podcast: Title\n\n" + deepLink;
+
+        String extracted = UrlChecker.extractDeeplink(text);
+        assertEquals(deepLink, extracted);
+        assertFalse(UrlChecker.isDeeplinkWithoutUrl(extracted));
+        assertEquals("https://example.org/feed", UrlChecker.prepareUrl(extracted));
+    }
+
+    @Test
+    public void testExtractDeeplinkKeepsOtherText() {
+        assertEquals("https://example.org/feed", UrlChecker.extractDeeplink("https://example.org/feed"));
+        assertEquals("Podcast: Title", UrlChecker.extractDeeplink("Podcast: Title"));
+    }
+
+    @Test
+    public void testAntennaPodEpisodeSchemeDeeplink() {
+        final String feed = "https://example.org/podcast.rss";
+        final String deepLink = "antennapod-subscribe://episode?url="
+                + URLEncoder.encode(feed) + "&title=Podcast&eGuid=episode-123&eTitle=Episode&eTime=42";
+
+        assertTrue(UrlChecker.isEpisodeDeeplink(deepLink));
+        assertEquals(feed, UrlChecker.prepareUrl(deepLink));
+        assertFalse(UrlChecker.isDeeplinkWithoutUrl(deepLink));
+    }
+
+    @Test
+    public void testAntennaPodSubscribeSchemeIsNotEpisodeDeeplink() {
+        assertFalse(UrlChecker.isEpisodeDeeplink("antennapod-subscribe://episodes.example.org/feed"));
+    }
+
+    @Test
+    public void testAntennaPodEpisodeDeeplinkWithoutFeedUrl() {
+        assertTrue(UrlChecker.isDeeplinkWithoutUrl("https://antennapod.org/deeplink/episode?eTitle=Episode"));
     }
 
     @Test

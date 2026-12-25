@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Bundle;
 import android.util.Log;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.OneTimeWorkRequest;
@@ -50,6 +51,13 @@ public class PlayerWidget extends AppWidgetProvider {
     }
 
     @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager,
+                                          int appWidgetId, Bundle newOptions) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        WidgetUpdaterWorker.enqueueWork(context);
+    }
+
+    @Override
     public void onDisabled(Context context) {
         super.onDisabled(context);
         Log.d(TAG, "Widget disabled");
@@ -91,6 +99,11 @@ public class PlayerWidget extends AppWidgetProvider {
     public static boolean isEnabled(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         return prefs.getBoolean(KEY_ENABLED, false);
+    }
+
+    static boolean isButtonEnabled(SharedPreferences prefs, String key, int appWidgetId) {
+        boolean enabledByDefault = KEY_WIDGET_REWIND.equals(key) || KEY_WIDGET_FAST_FORWARD.equals(key);
+        return prefs.getBoolean(key + appWidgetId, enabledByDefault);
     }
 
     private void setEnabled(Context context, boolean enabled) {

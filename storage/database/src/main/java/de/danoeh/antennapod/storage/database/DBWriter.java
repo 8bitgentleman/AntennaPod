@@ -34,13 +34,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
-import de.danoeh.antennapod.event.FavoritesEvent;
 import de.danoeh.antennapod.event.FeedItemEvent;
 import de.danoeh.antennapod.event.FeedListUpdateEvent;
+import de.danoeh.antennapod.event.HighlightsChangedEvent;
 import de.danoeh.antennapod.event.playback.PlaybackHistoryEvent;
 import de.danoeh.antennapod.event.QueueEvent;
-import de.danoeh.antennapod.event.UnreadItemsUpdateEvent;
 import de.danoeh.antennapod.event.FeedEvent;
 import de.danoeh.antennapod.storage.preferences.PlaybackPreferences;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
@@ -49,8 +49,8 @@ import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
+import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.model.feed.SortOrder;
-import de.danoeh.antennapod.model.playback.Playable;
 import de.danoeh.antennapod.net.sync.serviceinterface.EpisodeAction;
 
 /**
@@ -108,14 +108,16 @@ public class DBWriter {
             if (media == null) {
                 return;
             }
-            boolean result = deleteFeedMediaSynchronous(context, media);
-            if (result && UserPreferences.shouldDeleteRemoveFromQueue()) {
+            deleteFeedMediaSynchronous(context, media);
+            EventBus.getDefault().post(new FeedItemEvent(media.getItem() != null
+                    ? Collections.singletonList(media.getItem()) : Collections.emptyList(), false));
+            if (UserPreferences.shouldDeleteRemoveFromQueue()) {
                 DBWriter.removeQueueItemSynchronous(context, false, media.getItemId());
             }
         });
     }
 
-    private static boolean deleteFeedMediaSynchronous(@NonNull Context context, @NonNull FeedMedia media) {
+    private static void deleteFeedMediaSynchronous(@NonNull Context context, @NonNull FeedMedia media) {
         Log.i(TAG, String.format(Locale.US, "Requested to delete FeedMedia [id=%d, title=%s, downloaded=%s",
                 media.getId(), media.getEpisodeTitle(), media.isDownloaded()));
         boolean localDelete = false;
@@ -165,10 +167,7 @@ public class DBWriter {
                             .currentTimestamp()
                             .build());
             }
-
-            EventBus.getDefault().post(FeedItemEvent.updated(media.getItem()));
         }
-        return true;
     }
 
     /**
@@ -215,6 +214,7 @@ public class DBWriter {
     private static void deleteFeedItemsSynchronous(@NonNull Context context, @NonNull List<FeedItem> items) {
         List<FeedItem> queue = DBReader.getQueue();
         List<FeedItem> removedFromQueue = new ArrayList<>();
+        List<FeedItem> deleted = new ArrayList<>();
         for (FeedItem item : items) {
             if (queue.remove(item)) {
                 removedFromQueue.add(item);
@@ -231,6 +231,7 @@ public class DBWriter {
                     }
                     if (item.getMedia().isDownloaded()) {
                         deleteFeedMediaSynchronous(context, item.getMedia());
+                        deleted.add(item);
                     }
                 }
             }
@@ -247,6 +248,7 @@ public class DBWriter {
         for (FeedItem item : removedFromQueue) {
             EventBus.getDefault().post(QueueEvent.irreversibleRemoved(item));
         }
+        EventBus.getDefault().post(new FeedItemEvent(deleted, false));
 
         // we assume we also removed download log entries for the feed or its media files.
         // especially important if download or refresh failed, as the user should not be able
@@ -307,16 +309,14 @@ public class DBWriter {
      * @param date LastPlayedTimeHistory for <code>media</code>
      */
     public static Future<?> addItemToPlaybackHistory(final FeedMedia media, Date date) {
+        media.setLastPlayedTimeHistory(date);
         return runOnDbThread(() -> {
             Log.d(TAG, "Adding item to playback history");
-            media.setLastPlayedTimeHistory(date);
-
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
             adapter.setFeedMediaLastPlayedTimeHistory(media);
             adapter.close();
             EventBus.getDefault().post(PlaybackHistoryEvent.listUpdated());
-
         });
     }
 
@@ -358,9 +358,9 @@ public class DBWriter {
                     adapter.setQueue(queue);
                     item.addTag(FeedItem.TAG_QUEUE);
                     EventBus.getDefault().post(QueueEvent.added(item, index));
-                    EventBus.getDefault().post(FeedItemEvent.updated(item));
+                    EventBus.getDefault().post(new FeedItemEvent(Collections.singletonList(item), false));
                     if (item.isNew()) {
-                        DBWriter.markItemPlayed(FeedItem.UNPLAYED, false, item);
+                        DBWriter.markItemsPlayed(FeedItem.UNPLAYED, false, Collections.singletonList(item));
                     }
                 }
             }
@@ -392,7 +392,7 @@ public class DBWriter {
             List<FeedItem> updatedItems = new ArrayList<>();
             ItemEnqueuePositionCalculator positionCalculator =
                     new ItemEnqueuePositionCalculator(UserPreferences.getEnqueueLocation());
-            Playable currentlyPlaying = DBReader.getFeedMedia(PlaybackPreferences.getCurrentlyPlayingFeedMediaId());
+            FeedMedia currentlyPlaying = DBReader.getFeedMedia(PlaybackPreferences.getCurrentlyPlayingFeedMediaId());
             int insertPosition = positionCalculator.calcPosition(queue, currentlyPlaying);
             for (FeedItem item : items) {
                 if (itemListContains(queue, item.getId())) {
@@ -416,10 +416,8 @@ public class DBWriter {
                 for (QueueEvent event : events) {
                     EventBus.getDefault().post(event);
                 }
-                EventBus.getDefault().post(FeedItemEvent.updated(updatedItems));
-                if (markAsUnplayed.size() > 0) {
-                    DBWriter.markItemPlayed(FeedItem.UNPLAYED, false, markAsUnplayed.toArray(new FeedItem[0]));
-                }
+                EventBus.getDefault().post(new FeedItemEvent(updatedItems, false));
+                DBWriter.markItemsPlayed(FeedItem.UNPLAYED, false, markAsUnplayed);
             }
             adapter.close();
             AutoDownloadManager.getInstance().autodownloadUndownloadedItems(context);
@@ -462,7 +460,6 @@ public class DBWriter {
             adapter.open();
             adapter.clearQueue();
             adapter.close();
-
             EventBus.getDefault().post(QueueEvent.cleared());
         });
     }
@@ -520,7 +517,7 @@ public class DBWriter {
             for (QueueEvent event : events) {
                 EventBus.getDefault().post(event);
             }
-            EventBus.getDefault().post(FeedItemEvent.updated(updatedItems));
+            EventBus.getDefault().post(new FeedItemEvent(updatedItems, false));
         } else {
             Log.w(TAG, "Queue was not modified by call to removeQueueItem");
         }
@@ -532,31 +529,33 @@ public class DBWriter {
 
     public static Future<?> toggleFavoriteItem(final FeedItem item) {
         if (item.isTagged(FeedItem.TAG_FAVORITE)) {
-            return removeFavoriteItem(item);
+            return removeFavoriteItems(Collections.singletonList(item));
         } else {
-            return addFavoriteItem(item);
+            return addFavoriteItems(Collections.singletonList(item));
         }
     }
 
-    public static Future<?> addFavoriteItem(final FeedItem item) {
+    public static Future<?> addFavoriteItems(final List<FeedItem> items) {
+        for (FeedItem item : items) {
+            item.addTag(FeedItem.TAG_FAVORITE);
+        }
         return runOnDbThread(() -> {
             final PodDBAdapter adapter = PodDBAdapter.getInstance().open();
-            adapter.addFavoriteItem(item);
+            adapter.addFavoriteItems(items);
             adapter.close();
-            item.addTag(FeedItem.TAG_FAVORITE);
-            EventBus.getDefault().post(new FavoritesEvent());
-            EventBus.getDefault().post(FeedItemEvent.updated(item));
+            EventBus.getDefault().post(new FeedItemEvent(items, false));
         });
     }
 
-    public static Future<?> removeFavoriteItem(final FeedItem item) {
+    public static Future<?> removeFavoriteItems(final List<FeedItem> items) {
+        for (FeedItem item : items) {
+            item.removeTag(FeedItem.TAG_FAVORITE);
+        }
         return runOnDbThread(() -> {
             final PodDBAdapter adapter = PodDBAdapter.getInstance().open();
-            adapter.removeFavoriteItem(item);
+            adapter.removeFavoriteItems(items);
             adapter.close();
-            item.removeTag(FeedItem.TAG_FAVORITE);
-            EventBus.getDefault().post(new FavoritesEvent());
-            EventBus.getDefault().post(FeedItemEvent.updated(item));
+            EventBus.getDefault().post(new FeedItemEvent(items, false));
         });
     }
 
@@ -652,14 +651,19 @@ public class DBWriter {
      * @param items              The FeedItem objects to be updated
      */
     @NonNull
-    public static Future<?> markItemPlayed(int played, boolean resetMediaPosition, FeedItem... items) {
+    public static Future<?> markItemsPlayed(int played, boolean resetMediaPosition, List<FeedItem> items) {
+        for (FeedItem item : items) {
+            if (item.hasMedia() && resetMediaPosition) {
+                item.getMedia().setPosition(0);
+            }
+            item.setPlayState(played);
+        }
         return runOnDbThread(() -> {
             final PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
-            adapter.setFeedItemRead(played, resetMediaPosition, items);
+            adapter.setFeedItemsRead(played, resetMediaPosition, items);
             adapter.close();
-
-            EventBus.getDefault().post(new UnreadItemsUpdateEvent());
+            EventBus.getDefault().post(new FeedItemEvent(items, true));
         });
     }
 
@@ -674,8 +678,7 @@ public class DBWriter {
             adapter.open();
             adapter.setFeedItems(FeedItem.NEW, FeedItem.UNPLAYED, feedId);
             adapter.close();
-
-            EventBus.getDefault().post(new UnreadItemsUpdateEvent());
+            EventBus.getDefault().post(new FeedItemEvent(Collections.emptyList(), true));
         });
     }
 
@@ -688,8 +691,7 @@ public class DBWriter {
             adapter.open();
             adapter.setFeedItems(FeedItem.NEW, FeedItem.UNPLAYED);
             adapter.close();
-
-            EventBus.getDefault().post(new UnreadItemsUpdateEvent());
+            EventBus.getDefault().post(new FeedItemEvent(Collections.emptyList(), true));
         });
     }
 
@@ -726,7 +728,7 @@ public class DBWriter {
             adapter.open();
             adapter.storeFeedItemlist(items);
             adapter.close();
-            EventBus.getDefault().post(FeedItemEvent.updated(items));
+            EventBus.getDefault().post(new FeedItemEvent(items, false));
         });
     }
 
@@ -779,14 +781,15 @@ public class DBWriter {
      * the content of FeedComponent-attributes.
      *
      * @param item The FeedItem object.
+     * @param unreadStatusChanged Whether the unread status of this item or related items has changed.
      */
-    public static Future<?> setFeedItem(final FeedItem item) {
+    public static Future<?> setFeedItem(final FeedItem item, final boolean unreadStatusChanged) {
         return runOnDbThread(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
             adapter.setSingleFeedItem(item);
             adapter.close();
-            EventBus.getDefault().post(FeedItemEvent.updated(item));
+            EventBus.getDefault().post(new FeedItemEvent(Collections.singletonList(item), unreadStatusChanged));
         });
     }
 
@@ -874,13 +877,30 @@ public class DBWriter {
                         SortOrder.DATE_NEW_OLD, 0, Integer.MAX_VALUE);
                 for (FeedItem item : feed.getItems()) {
                     if (item.isPlayed()) {
-                        SynchronizationQueue.getInstance().enqueueEpisodePlayed(item.getMedia(), true);
+                        SynchronizationQueue.getInstance().enqueueEpisodePlayed(item.getMedia(), -1, true);
                     }
+                }
+                // IDs are not reused, so 1 is the first feed ever added
+                if (feed.getId() == 1 && UserPreferences.getFirstSubscriptionTime() == 0) {
+                    UserPreferences.setFirstSubscriptionTime(System.currentTimeMillis());
+                }
+                if (isWithinFirstSubscriptionHour()) {
+                    List<FeedItem> newItems = new ArrayList<>();
+                    for (FeedItem item : feed.getItems().subList(0, Math.min(3, feed.getItems().size()))) {
+                        if (!item.isPlayed()) {
+                            newItems.add(item);
+                        }
+                    }
+                    markItemsPlayed(FeedItem.NEW, false, newItems);
                 }
             }
             adapter.close();
             EventBus.getDefault().post(new FeedListUpdateEvent(feed));
         });
+    }
+
+    private static boolean isWithinFirstSubscriptionHour() {
+        return System.currentTimeMillis() - UserPreferences.getFirstSubscriptionTime() < TimeUnit.HOURS.toMillis(1);
     }
 
     /**
@@ -964,16 +984,16 @@ public class DBWriter {
     public static void removeFeedWithDownloadUrl(Context context, String downloadUrl) {
         PodDBAdapter adapter = PodDBAdapter.getInstance();
         adapter.open();
-        Cursor cursor = adapter.getFeedCursorDownloadUrls();
         long feedId = 0;
-        if (cursor.moveToFirst()) {
-            do {
-                if (cursor.getString(1).equals(downloadUrl)) {
-                    feedId = cursor.getLong(0);
-                }
-            } while (cursor.moveToNext());
+        try (Cursor cursor = adapter.getFeedCursorDownloadUrls(false)) {
+            if (cursor.moveToFirst()) {
+                do {
+                    if (cursor.getString(1).equals(downloadUrl)) {
+                        feedId = cursor.getLong(0);
+                    }
+                } while (cursor.moveToNext());
+            }
         }
-        cursor.close();
         adapter.close();
 
         if (feedId != 0) {
@@ -987,7 +1007,7 @@ public class DBWriter {
         }
     }
 
-    public static java.util.concurrent.Future<?> savePodcastHighlight(de.danoeh.antennapod.model.feed.PodcastHighlight highlight) {
+    public static Future<?> savePodcastHighlight(PodcastHighlight highlight) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -996,10 +1016,11 @@ public class DBWriter {
             } finally {
                 adapter.close();
             }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
         });
     }
 
-    public static java.util.concurrent.Future<?> updatePodcastHighlightSyncStatus(long id, int syncedReadwise) {
+    public static Future<?> updatePodcastHighlightSyncStatus(long id, int syncedReadwise) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1011,7 +1032,19 @@ public class DBWriter {
         });
     }
 
-    public static java.util.concurrent.Future<?> updatePodcastHighlightRoamSyncStatus(long id, int syncedRoam) {
+    public static Future<?> setPodcastHighlightReadwiseSyncedIfUnchanged(PodcastHighlight highlight) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightReadwiseSyncedIfUnchanged(highlight);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> updatePodcastHighlightRoamSyncStatus(long id, int syncedRoam) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1023,7 +1056,31 @@ public class DBWriter {
         });
     }
 
-    public static java.util.concurrent.Future<?> updatePodcastHighlightTextAndNote(long id, String text, String note) {
+    public static Future<?> setPodcastHighlightRoamSyncedIfUnchanged(PodcastHighlight highlight) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightRoamSyncedIfUnchanged(highlight);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> setPodcastHighlightRoamBlock(long id, String roamBlock) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightRoamBlock(id, roamBlock);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> updatePodcastHighlightTextAndNote(long id, String text, String note) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1032,10 +1089,76 @@ public class DBWriter {
             } finally {
                 adapter.close();
             }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
         });
     }
 
-    public static java.util.concurrent.Future<?> deletePodcastHighlight(long id) {
+    public static Future<?> updatePodcastHighlightTextStatus(long id, int oldStatus, int newStatus) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.updatePodcastHighlightTextStatus(id, oldStatus, newStatus);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> setPodcastHighlightTranscription(long id, int textStatus, String text,
+            int startPositionSec, int endPositionSec) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightTranscription(id, textStatus, text, startPositionSec, endPositionSec);
+            } finally {
+                adapter.close();
+            }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
+        });
+    }
+
+    public static Future<?> updatePodcastHighlightPassage(long id, int startPositionSec, int endPositionSec,
+            String text) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.updatePodcastHighlightPassage(id, startPositionSec, endPositionSec, text);
+            } finally {
+                adapter.close();
+            }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
+        });
+    }
+
+    public static Future<?> setPodcastHighlightStarred(long id, boolean starred) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightStarred(id, starred);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> requestPodcastHighlightDeletion(long id, boolean fromReadwise, boolean fromRoam) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.requestPodcastHighlightDeletion(id, fromReadwise, fromRoam);
+            } finally {
+                adapter.close();
+            }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
+        });
+    }
+
+    public static Future<?> deletePodcastHighlight(long id) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1044,6 +1167,7 @@ public class DBWriter {
             } finally {
                 adapter.close();
             }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
         });
     }
 

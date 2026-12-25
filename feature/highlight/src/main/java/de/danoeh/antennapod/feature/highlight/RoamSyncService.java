@@ -2,6 +2,9 @@ package de.danoeh.antennapod.feature.highlight;
 
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.VisibleForTesting;
+
 import de.danoeh.antennapod.model.feed.PodcastHighlight;
 
 import org.json.JSONArray;
@@ -9,170 +12,174 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
 
+import okhttp3.Call;
+import okhttp3.EventListener;
+import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 
-public class RoamSyncService {
+public class RoamSyncService implements RoamService {
     private static final String TAG = "RoamSyncService";
-    private static final String BASE_URL = "https://append-api.roamresearch.com/api/graph/";
+    private static final HttpUrl BASE_URL = HttpUrl.get("https://append-api.roamresearch.com/api/graph/");
+    static final String QUOTES_BLOCK = "quotes::";
     private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
 
     private final OkHttpClient client;
     private final String apiToken;
     private final String graphName;
-
-    public interface Callback {
-        void onSuccess();
-        void onError(int httpCode, String message);
-        void onNetworkError(Exception e);
-    }
+    private volatile boolean requestSent;
 
     public RoamSyncService(String apiToken, String graphName) {
+        this(apiToken, graphName, new OkHttpClient());
+    }
+
+    @VisibleForTesting
+    RoamSyncService(String apiToken, String graphName, OkHttpClient client) {
         this.apiToken = apiToken;
         this.graphName = graphName;
-        this.client = new OkHttpClient();
+        this.client = client.newBuilder()
+                .retryOnConnectionFailure(false)
+                .eventListener(new EventListener() {
+                    @Override
+                    public void requestHeadersStart(@NonNull Call call) {
+                        requestSent = true;
+                    }
+                })
+                .build();
     }
 
-    public void syncHighlight(PodcastHighlight highlight, Callback callback) {
+    @Override
+    public boolean canUpdate() {
+        return false;
+    }
+
+    @Override
+    public String createBlockReference() {
+        return null;
+    }
+
+    @Override
+    public boolean canSync(PodcastHighlight highlight) {
+        return highlight.getRoamBlock() == null;
+    }
+
+    @Override
+    public SyncResult syncHighlight(PodcastHighlight highlight) {
         try {
             String podcastName = nullToEmpty(highlight.getPodcastName());
-            if (!RoamPreferences.isPageInitialized(podcastName)) {
-                int initCode = post(buildPageInitBody(highlight));
-                if (initCode != 200) {
-                    callback.onError(initCode, "Page init failed");
-                    return;
+            if (!RoamPreferences.isPageInitialized(graphName, podcastName)) {
+                SyncResult result = post(buildPageInitBody(highlight));
+                if (result == SyncResult.SUCCESS || result == SyncResult.UNKNOWN) {
+                    RoamPreferences.markPageInitialized(graphName, podcastName);
                 }
-                RoamPreferences.markPageInitialized(podcastName);
+                if (result != SyncResult.SUCCESS) {
+                    return result == SyncResult.UNKNOWN ? SyncResult.RETRY : result;
+                }
             }
-
-            int quoteCode = post(buildQuoteBody(highlight));
-            if (quoteCode == 200) {
-                callback.onSuccess();
-            } else {
-                callback.onError(quoteCode, "Quote append failed");
-            }
-        } catch (IOException | JSONException e) {
+            return post(buildQuoteBody(highlight));
+        } catch (JSONException e) {
             Log.e(TAG, "Roam sync error", e);
-            callback.onNetworkError(e);
+            return SyncResult.REJECTED;
+        } catch (IllegalArgumentException e) {
+            return SyncResult.ACCESS_DENIED;
         }
     }
 
-    private int post(JSONObject body) throws IOException {
-        RequestBody requestBody = RequestBody.create(body.toString(), JSON_MEDIA_TYPE);
+    @Override
+    public SyncResult deleteHighlight(PodcastHighlight highlight) {
+        return SyncResult.ACCESS_DENIED;
+    }
+
+    private SyncResult post(JSONObject body) {
         Request request = new Request.Builder()
-                .url(BASE_URL + graphName + "/append-blocks")
-                .addHeader("X-Authorization", "Bearer " + apiToken)
-                .addHeader("Content-Type", "application/json")
-                .post(requestBody)
+                .url(BASE_URL.newBuilder().addPathSegment(graphName).addPathSegment("append-blocks").build())
+                .header("X-Authorization", "Bearer " + apiToken)
+                .post(RequestBody.create(body.toString(), JSON_MEDIA_TYPE))
                 .build();
-        Response response = client.newCall(request).execute();
-        int code = response.code();
-        if (code != 200) {
-            String bodyStr = response.body() != null ? response.body().string() : "";
-            Log.e(TAG, "Roam request failed: HTTP " + code + " — " + bodyStr);
+        requestSent = false;
+        try (Response response = client.newCall(request).execute()) {
+            return toResult(response);
+        } catch (IOException e) {
+            Log.e(TAG, "Roam sync error", e);
+            return requestSent ? SyncResult.UNKNOWN : SyncResult.RETRY;
         }
-        return code;
     }
 
-    private JSONObject buildPageInitBody(PodcastHighlight highlight) throws JSONException {
-        String podcastName = nullToEmpty(highlight.getPodcastName());
-        String pageTitle = "Podcast/" + podcastName;
+    private static SyncResult toResult(Response response) {
+        if (response.isSuccessful()) {
+            return SyncResult.SUCCESS;
+        }
+        Log.e(TAG, "Roam request failed: HTTP " + response.code());
+        if (response.code() == 401 || response.code() == 403) {
+            return SyncResult.ACCESS_DENIED;
+        } else if (response.code() == 429 || response.code() == 503) {
+            return SyncResult.RETRY;
+        }
+        return response.code() >= 500 ? SyncResult.UNKNOWN : SyncResult.REJECTED;
+    }
 
-        JSONObject page = new JSONObject();
-        page.put("title", pageTitle);
+    static String getPageTitle(PodcastHighlight highlight) {
+        return "Podcast/" + nullToEmpty(highlight.getPodcastName());
+    }
 
-        JSONObject location = new JSONObject();
-        location.put("page", page);
-
-        JSONArray appendData = new JSONArray();
-
-        JSONObject fullTitleBlock = new JSONObject();
-        fullTitleBlock.put("string", "Full Title:: " + podcastName);
-        appendData.put(fullTitleBlock);
-
+    static JSONArray buildPageIntroduction(PodcastHighlight highlight) throws JSONException {
+        JSONArray blocks = new JSONArray();
+        blocks.put(block("Full Title:: " + nullToEmpty(highlight.getPodcastName())));
         if (highlight.getCoverImageUrl() != null && !highlight.getCoverImageUrl().isEmpty()) {
-            JSONObject coverChild = new JSONObject();
-            coverChild.put("string", "![](" + highlight.getCoverImageUrl() + ")");
-            JSONArray coverChildren = new JSONArray();
-            coverChildren.put(coverChild);
-            JSONObject coverBlock = new JSONObject();
-            coverBlock.put("string", "Cover::");
-            coverBlock.put("children", coverChildren);
-            appendData.put(coverBlock);
+            blocks.put(block("Cover::").put("children",
+                    new JSONArray().put(block("![](" + highlight.getCoverImageUrl() + ")"))));
         }
-
-        JSONObject tagsBlock = new JSONObject();
-        tagsBlock.put("string", "Tags:: #podcast");
-        appendData.put(tagsBlock);
-
-        JSONObject ratingBlock = new JSONObject();
-        ratingBlock.put("string", "Rating:: #not_populated");
-        appendData.put(ratingBlock);
-
-        JSONObject separatorBlock = new JSONObject();
-        separatorBlock.put("string", "---");
-        appendData.put(separatorBlock);
-
-        JSONObject quotesBlock = new JSONObject();
-        quotesBlock.put("string", "quotes::");
-        appendData.put(quotesBlock);
-
-        JSONObject body = new JSONObject();
-        body.put("location", location);
-        body.put("append-data", appendData);
-        return body;
+        blocks.put(block("Tags:: #podcast"));
+        blocks.put(block("Rating:: #not_populated"));
+        blocks.put(block("---"));
+        return blocks;
     }
 
-    private JSONObject buildQuoteBody(PodcastHighlight highlight) throws JSONException {
-        String pageTitle = "Podcast/" + nullToEmpty(highlight.getPodcastName());
+    static List<String> getDetails(PodcastHighlight highlight) {
+        return Arrays.asList(
+                "Episode:: " + nullToEmpty(highlight.getEpisodeTitle()),
+                "Timestamp:: Time " + formatTimestamp(highlight.getDisplayPositionSec()),
+                "Date Captured:: [[" + roamDate(highlight.getCapturedAt()) + "]]");
+    }
 
-        JSONObject page = new JSONObject();
-        page.put("title", pageTitle);
+    static String getNoteBlock(PodcastHighlight highlight) {
+        return highlight.getNote() == null || highlight.getNote().isEmpty() ? null : "Note:: " + highlight.getNote();
+    }
 
-        JSONObject nestUnder = new JSONObject();
-        nestUnder.put("string", "quotes::");
+    private static JSONObject buildPageInitBody(PodcastHighlight highlight) throws JSONException {
+        return new JSONObject()
+                .put("location", pageLocation(highlight))
+                .put("append-data", buildPageIntroduction(highlight).put(block(QUOTES_BLOCK)));
+    }
 
-        JSONObject location = new JSONObject();
-        location.put("page", page);
-        location.put("nest-under", nestUnder);
-
+    private static JSONObject buildQuoteBody(PodcastHighlight highlight) throws JSONException {
         JSONArray children = new JSONArray();
-
-        JSONObject episodeBlock = new JSONObject();
-        episodeBlock.put("string", "Episode:: " + nullToEmpty(highlight.getEpisodeTitle()));
-        children.put(episodeBlock);
-
-        JSONObject timestampBlock = new JSONObject();
-        timestampBlock.put("string", "Timestamp:: Time " + formatTimestamp(highlight.getPositionSec()));
-        children.put(timestampBlock);
-
-        JSONObject dateBlock = new JSONObject();
-        dateBlock.put("string", "Date Captured:: [[" + roamDate(highlight.getCapturedAt()) + "]]");
-        children.put(dateBlock);
-
-        if (highlight.getNote() != null && !highlight.getNote().isEmpty()) {
-            JSONObject noteBlock = new JSONObject();
-            noteBlock.put("string", "Note:: " + highlight.getNote());
-            children.put(noteBlock);
+        for (String detail : getDetails(highlight)) {
+            children.put(block(detail));
         }
+        String note = getNoteBlock(highlight);
+        if (note != null) {
+            children.put(block(note));
+        }
+        return new JSONObject()
+                .put("location", pageLocation(highlight).put("nest-under", block(QUOTES_BLOCK)))
+                .put("append-data", new JSONArray().put(block(highlight.getText()).put("children", children)));
+    }
 
-        JSONObject captureBlock = new JSONObject();
-        captureBlock.put("string", highlight.getText());
-        captureBlock.put("children", children);
+    private static JSONObject pageLocation(PodcastHighlight highlight) throws JSONException {
+        return new JSONObject().put("page", new JSONObject().put("title", getPageTitle(highlight)));
+    }
 
-        JSONArray appendData = new JSONArray();
-        appendData.put(captureBlock);
-
-        JSONObject body = new JSONObject();
-        body.put("location", location);
-        body.put("append-data", appendData);
-        return body;
+    private static JSONObject block(String string) throws JSONException {
+        return new JSONObject().put("string", string);
     }
 
     private static String nullToEmpty(String s) {

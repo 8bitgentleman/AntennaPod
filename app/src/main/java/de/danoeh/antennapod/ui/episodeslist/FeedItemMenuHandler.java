@@ -3,7 +3,6 @@ package de.danoeh.antennapod.ui.episodeslist;
 import android.content.Context;
 import android.os.Handler;
 import android.util.Log;
-import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 
@@ -18,19 +17,18 @@ import java.util.List;
 
 import de.danoeh.antennapod.R;
 import de.danoeh.antennapod.event.MessageEvent;
+import de.danoeh.antennapod.event.playback.PlaybackServiceEvent;
 import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterface;
 import de.danoeh.antennapod.storage.preferences.PlaybackPreferences;
-import de.danoeh.antennapod.playback.service.PlaybackServiceInterface;
+import de.danoeh.antennapod.playback.service.PlaybackController;
 import de.danoeh.antennapod.storage.database.DBWriter;
 import de.danoeh.antennapod.ui.common.IntentUtils;
-import de.danoeh.antennapod.playback.service.PlaybackStatus;
 import de.danoeh.antennapod.ui.share.ShareUtils;
 import de.danoeh.antennapod.ui.share.ShareDialog;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
-import de.danoeh.antennapod.ui.appstartintent.MediaButtonStarter;
 import de.danoeh.antennapod.ui.view.LocalDeleteModal;
 import org.greenrobot.eventbus.EventBus;
 
@@ -57,7 +55,6 @@ public class FeedItemMenuHandler {
         if (menu == null || selectedItems == null || selectedItems.isEmpty() || selectedItems.get(0) == null) {
             return false;
         }
-        boolean canSkip = false;
         boolean canRemoveFromQueue = false;
         boolean canAddToQueue = false;
         boolean canVisitWebsite = false;
@@ -77,7 +74,6 @@ public class FeedItemMenuHandler {
             final boolean hasMedia = item.getMedia() != null;
             final boolean isDownloading = hasMedia
                     && DownloadServiceInterface.get().isDownloadingEpisode(item.getMedia().getDownloadUrl());
-            canSkip |= hasMedia && PlaybackStatus.isPlaying(item.getMedia());
             canRemoveFromQueue |= item.isTagged(FeedItem.TAG_QUEUE);
             canAddToQueue |= hasMedia && !item.isTagged(FeedItem.TAG_QUEUE);
             canVisitWebsite |= !item.getFeed().isLocalFeed() && ShareUtils.hasLinkToShare(item);
@@ -86,9 +82,8 @@ public class FeedItemMenuHandler {
             canMarkPlayed |= !item.isPlayed();
             canMarkUnplayed |= item.isPlayed();
             canResetPosition |= hasMedia && item.getMedia().getPosition() != 0;
-            canDelete |= item.getFeed().isLocalFeed() || (hasMedia && item.getMedia().isDownloaded()) || isDownloading;
-            canDownload |= hasMedia && !item.getMedia().isDownloaded()
-                    && !item.getFeed().isLocalFeed() && !isDownloading;
+            canDelete |= (hasMedia && item.getMedia().isDownloaded()) || isDownloading;
+            canDownload |= hasMedia && !item.getMedia().isDownloaded() && !isDownloading;
             canAddFavorite |= !item.isTagged(FeedItem.TAG_FAVORITE);
             canRemoveFavorite |= item.isTagged(FeedItem.TAG_FAVORITE);
             canShowTranscript |= item.hasTranscript();
@@ -100,9 +95,11 @@ public class FeedItemMenuHandler {
             canShare = false;
             canShowTranscript = false;
             canShowSocialInteract = false;
+            if (canAddFavorite) {
+                canRemoveFavorite = false;
+            }
         }
 
-        setItemVisibility(menu, R.id.skip_episode_item, canSkip);
         setItemVisibility(menu, R.id.remove_from_queue_item, canRemoveFromQueue);
         setItemVisibility(menu, R.id.add_to_queue_item, canAddToQueue);
         setItemVisibility(menu, R.id.visit_website_item, canVisitWebsite);
@@ -180,9 +177,7 @@ public class FeedItemMenuHandler {
                                             @NonNull FeedItem selectedItem) {
 
         @NonNull Context context = fragment.requireContext();
-        if (menuItemId == R.id.skip_episode_item) {
-            context.sendBroadcast(MediaButtonStarter.createIntent(context, KeyEvent.KEYCODE_MEDIA_NEXT));
-        } else if (menuItemId == R.id.remove_item) {
+        if (menuItemId == R.id.remove_item) {
             LocalDeleteModal.showLocalFeedDeleteWarningIfNecessary(context, Arrays.asList(selectedItem),
                     () -> DBWriter.deleteFeedMediaOfItem(context, selectedItem.getMedia()));
         } else if (menuItemId == R.id.remove_inbox_item) {
@@ -198,16 +193,20 @@ public class FeedItemMenuHandler {
         } else if (menuItemId == R.id.remove_from_queue_item) {
             DBWriter.removeQueueItem(context, true, selectedItem);
         } else if (menuItemId == R.id.add_to_favorites_item) {
-            DBWriter.addFavoriteItem(selectedItem);
+            DBWriter.addFavoriteItems(Collections.singletonList(selectedItem));
         } else if (menuItemId == R.id.remove_from_favorites_item) {
-            DBWriter.removeFavoriteItem(selectedItem);
+            DBWriter.removeFavoriteItems(Collections.singletonList(selectedItem));
         } else if (menuItemId == R.id.reset_position) {
             selectedItem.getMedia().setPosition(0);
             if (PlaybackPreferences.getCurrentlyPlayingFeedMediaId() == selectedItem.getMedia().getId()) {
                 PlaybackPreferences.writeNoMediaPlaying();
-                IntentUtils.sendLocalBroadcast(context, PlaybackServiceInterface.ACTION_SHUTDOWN_PLAYBACK_SERVICE);
+                EventBus.getDefault().post(new PlaybackServiceEvent(PlaybackServiceEvent.Action.SERVICE_SHUT_DOWN));
+                PlaybackController.bindToMedia3Service(context, controller -> {
+                    controller.clearMediaItems();
+                    controller.stop();
+                });
             }
-            DBWriter.markItemPlayed(FeedItem.UNPLAYED, true, selectedItem);
+            DBWriter.markItemsPlayed(FeedItem.UNPLAYED, true, Collections.singletonList(selectedItem));
         } else if (menuItemId == R.id.visit_website_item) {
             IntentUtils.openInBrowser(context, selectedItem.getLinkWithFallback());
         } else if (menuItemId == R.id.open_social_interact_url) {
@@ -246,9 +245,10 @@ public class FeedItemMenuHandler {
         Log.d(TAG, "markReadWithUndo(" + item.getId() + ")");
         // we're marking it as unplayed since the user didn't actually play it
         // but they don't want it considered 'NEW' anymore
-        DBWriter.markItemPlayed(playState, false, item);
+        DBWriter.markItemsPlayed(playState, false, Collections.singletonList(item));
 
-        final Handler h = new Handler(fragment.requireContext().getMainLooper());
+        Context context = fragment.requireContext();
+        final Handler h = new Handler(context.getMainLooper());
         final Runnable r = () -> {
             FeedMedia media = item.getMedia();
             if (media == null) {
@@ -260,7 +260,7 @@ public class FeedItemMenuHandler {
             boolean almostEnded = media.getDuration() > 0
                     && media.getPosition() >= media.getDuration() - smartMarkAsPlayedSecs * 1000;
             if (almostEnded && shouldAutoDelete) {
-                DBWriter.deleteFeedMediaOfItem(fragment.requireContext(), media);
+                DBWriter.deleteFeedMediaOfItem(context, media);
             }
         };
 
@@ -274,19 +274,19 @@ public class FeedItemMenuHandler {
                 } else {
                     //was played
                     message = fragment.getResources().getQuantityString(
-                            R.plurals.marked_as_unplayed_message, 1);
+                            R.plurals.marked_as_unplayed_message, 1, 1);
                 }
                 break;
             case FeedItem.PLAYED:
                 message = fragment.getResources().getQuantityString(
-                        R.plurals.marked_as_played_message, 1);
+                        R.plurals.marked_as_played_message, 1, 1);
                 break;
         }
 
         if (showSnackbar) {
             EventBus.getDefault().post(new MessageEvent(message,
-                    context -> {
-                        DBWriter.markItemPlayed(item.getPlayState(), false, item);
+                    ctx -> {
+                        DBWriter.markItemsPlayed(item.getPlayState(), false, Collections.singletonList(item));
                         // don't forget to cancel the thing that's going to remove the media
                         h.removeCallbacks(r);
                     }, fragment.getString(R.string.undo)));

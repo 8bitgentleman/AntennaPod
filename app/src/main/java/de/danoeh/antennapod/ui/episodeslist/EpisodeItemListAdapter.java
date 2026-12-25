@@ -15,7 +15,6 @@ import androidx.fragment.app.FragmentActivity;
 import androidx.recyclerview.widget.RecyclerView;
 
 import de.danoeh.antennapod.ui.SelectableAdapter;
-import de.danoeh.antennapod.ui.common.ThemeUtils;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -121,16 +120,15 @@ public class EpisodeItemListAdapter extends SelectableAdapter<EpisodeItemViewHol
 
         holder.itemView.setSelected(false);
         if (inActionMode()) {
+            holder.itemView.setActivated(false);
             holder.secondaryActionButton.setOnClickListener(
                     v -> toggleSelection(holder.getBindingAdapterPosition()));
             if (isSelected(pos)) {
                 holder.itemView.setSelected(true);
-                holder.itemView.setBackgroundColor(0x88000000
-                        + (0xffffff & ThemeUtils.getColorFromAttr(mainActivityRef.get(), R.attr.colorAccent)));
-            } else {
-                holder.itemView.setBackgroundResource(android.R.color.transparent);
             }
         }
+        boolean isHighlighted = holder.itemView.isActivated() || holder.itemView.isSelected();
+        holder.container.setAlpha(item.isPlayed() && !isHighlighted ? 0.5f : 1.0f);
 
         afterBindViewHolder(holder, pos);
         holder.hideSeparatorIfNecessary();
@@ -208,7 +206,7 @@ public class EpisodeItemListAdapter extends SelectableAdapter<EpisodeItemViewHol
         }
         inflater.inflate(R.menu.feeditemlist_context, menu);
         menu.setHeaderTitle(longPressedItem.getTitle());
-        FeedItemMenuHandler.onPrepareMenu(menu, Collections.singletonList(longPressedItem), R.id.skip_episode_item);
+        FeedItemMenuHandler.onPrepareMenu(menu, Collections.singletonList(longPressedItem));
     }
 
     public boolean onContextItemSelected(MenuItem item) {

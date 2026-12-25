@@ -17,14 +17,9 @@
     <PreferenceCategory android:title="@string/pref_roam_category_title">
 
         <Preference
-            android:key="pref_roam_graph"
-            android:title="@string/pref_roam_graph_title"
-            android:summary="@string/pref_roam_graph_sum" />
-
-        <Preference
-            android:key="pref_roam_token"
-            android:title="@string/pref_roam_token_title"
-            android:summary="@string/pref_roam_token_sum" />
+            android:key="pref_roam_connection"
+            android:title="@string/pref_roam_connection_title"
+            android:summary="@string/pref_roam_connection_sum" />
 
     </PreferenceCategory>
 

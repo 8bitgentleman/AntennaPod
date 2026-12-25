@@ -16,6 +16,18 @@
         android:max="300"
         android:defaultValue="60" />
 
+    <SwitchPreferenceCompat
+        android:key="pref_highlight_capture_sound"
+        android:title="@string/pref_highlight_capture_sound_title"
+        android:summary="@string/pref_highlight_capture_sound_sum"
+        android:defaultValue="true" />
+
+    <SwitchPreferenceCompat
+        android:key="pref_highlight_capture_vibration"
+        android:title="@string/pref_highlight_capture_vibration_title"
+        android:summary="@string/pref_highlight_capture_vibration_sum"
+        android:defaultValue="true" />
+
     <Preference
         android:key="pref_whisper_download_model"
         android:title="@string/pref_whisper_download_model_title"

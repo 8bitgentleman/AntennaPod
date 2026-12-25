@@ -5,24 +5,22 @@ import android.util.Log;
 
 import androidx.annotation.PluralsRes;
 import androidx.fragment.app.FragmentActivity;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import androidx.core.util.Consumer;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import de.danoeh.antennapod.R;
 import de.danoeh.antennapod.event.MessageEvent;
 import de.danoeh.antennapod.storage.database.DBWriter;
-import de.danoeh.antennapod.databinding.PlaybackSpeedFeedSettingDialogBinding;
 import de.danoeh.antennapod.ui.common.ConfirmationDialog;
 import de.danoeh.antennapod.ui.screen.feed.RemoveFeedDialog;
+import de.danoeh.antennapod.ui.screen.feed.preferences.FeedPlaybackSpeedDialog;
 import de.danoeh.antennapod.ui.screen.feed.preferences.TagSettingsDialog;
 import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
-import de.danoeh.antennapod.ui.screen.preferences.PreferenceListDialog;
-import de.danoeh.antennapod.ui.screen.preferences.PreferenceSwitchDialog;
+import de.danoeh.antennapod.ui.preferences.screen.PreferenceListDialog;
+import de.danoeh.antennapod.ui.preferences.screen.PreferenceSwitchDialog;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -94,26 +92,12 @@ public class FeedMultiSelectActionHandler {
     }
 
     private void playbackSpeedPrefHandler() {
-        PlaybackSpeedFeedSettingDialogBinding viewBinding =
-                PlaybackSpeedFeedSettingDialogBinding.inflate(activity.getLayoutInflater());
-        viewBinding.seekBar.setProgressChangedListener(speed ->
-                viewBinding.currentSpeedLabel.setText(String.format(Locale.getDefault(), "%.2fx", speed)));
-        viewBinding.useGlobalCheckbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            viewBinding.seekBar.setEnabled(!isChecked);
-            viewBinding.seekBar.setAlpha(isChecked ? 0.4f : 1f);
-            viewBinding.currentSpeedLabel.setAlpha(isChecked ? 0.4f : 1f);
-        });
-        viewBinding.seekBar.updateSpeed(1.0f);
-        new MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.playback_speed)
-                .setView(viewBinding.getRoot())
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    float newSpeed = viewBinding.useGlobalCheckbox.isChecked()
-                            ? FeedPreferences.SPEED_USE_GLOBAL : viewBinding.seekBar.getCurrentSpeed();
-                    saveFeedPreferences(feedPreferences -> feedPreferences.setFeedPlaybackSpeed(newSpeed));
-                })
-                .setNegativeButton(R.string.cancel_label, null)
-                .show();
+        long[] feedIds = new long[selectedItems.size()];
+        for (int i = 0; i < feedIds.length; i++) {
+            feedIds[i] = selectedItems.get(i).getId();
+        }
+        FeedPlaybackSpeedDialog.newInstance(feedIds, 1.0f, FeedPreferences.SkipSilence.OFF)
+                .show(activity.getSupportFragmentManager(), FeedPlaybackSpeedDialog.TAG);
     }
 
     private void autoDeleteEpisodesPrefHandler() {
@@ -168,7 +152,7 @@ public class FeedMultiSelectActionHandler {
                         DBWriter.removeFeedNewFlag(selectedFeed.getId());
                     }
                 })
-                        .subscribeOn(Schedulers.io())
+                        .subscribeOn(Schedulers.computation())
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(result -> { }, error -> Log.e(TAG, Log.getStackTraceString(error)));
             }

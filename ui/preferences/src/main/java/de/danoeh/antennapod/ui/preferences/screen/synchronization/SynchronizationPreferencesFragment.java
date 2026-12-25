@@ -1,10 +1,10 @@
 package de.danoeh.antennapod.ui.preferences.screen.synchronization;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.os.Bundle;
 import android.text.Spanned;
 import android.text.format.DateUtils;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
@@ -22,9 +22,11 @@ import androidx.preference.Preference;
 
 import com.google.android.material.snackbar.Snackbar;
 
-import de.danoeh.antennapod.net.sync.serviceinterface.SynchronizationProvider;
+import de.danoeh.antennapod.net.sync.serviceinterface.SyncProviderType;
 import de.danoeh.antennapod.net.sync.serviceinterface.SynchronizationQueue;
 import de.danoeh.antennapod.ui.preferences.R;
+import de.danoeh.antennapod.ui.common.IntentUtils;
+import de.danoeh.antennapod.ui.preferences.databinding.DialogSyncProviderChooserBinding;
 import de.danoeh.antennapod.ui.preferences.screen.AnimatedPreferenceFragment;
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
@@ -53,6 +55,7 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
         super.onStart();
         ((AppCompatActivity) getActivity()).getSupportActionBar().setTitle(R.string.synchronization_pref);
         updateScreen();
+        updateActionBar();
         EventBus.getDefault().register(this);
     }
 
@@ -107,6 +110,7 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
             Snackbar.make(getView(), R.string.pref_synchronization_logout_toast, Snackbar.LENGTH_LONG).show();
             SynchronizationSettings.setSelectedSyncProvider(null);
             updateScreen();
+            updateActionBar();
             return true;
         });
     }
@@ -115,8 +119,8 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
         final boolean loggedIn = SynchronizationSettings.isProviderConnected();
         Preference preferenceHeader = findPreference(PREFERENCE_SYNCHRONIZATION_DESCRIPTION);
         if (loggedIn) {
-            SynchronizationProvider selectedProvider =
-                    SynchronizationProvider.fromIdentifier(getSelectedSyncProviderKey());
+            SyncProviderType selectedProvider =
+                    SyncProviderType.fromIdentifier(getSelectedSyncProviderKey());
             preferenceHeader.setTitle("");
             preferenceHeader.setSummary(getProviderSummary(selectedProvider));
             preferenceHeader.setIcon(getProviderIcon(selectedProvider));
@@ -132,7 +136,7 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
         }
 
         Preference gpodnetSetLoginPreference = findPreference(PREFERENCE_GPODNET_SETLOGIN_INFORMATION);
-        gpodnetSetLoginPreference.setVisible(isProviderSelected(SynchronizationProvider.GPODDER_NET));
+        gpodnetSetLoginPreference.setVisible(isProviderSelected(SyncProviderType.GPODDER_NET));
         gpodnetSetLoginPreference.setEnabled(loggedIn);
         findPreference(PREFERENCE_SYNC).setEnabled(loggedIn);
         findPreference(PREFERENCE_FORCE_FULL_SYNC).setEnabled(loggedIn);
@@ -142,10 +146,17 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
                     SynchronizationCredentials.getUsername(), SynchronizationCredentials.getHosturl());
             Spanned formattedSummary = HtmlCompat.fromHtml(summary, HtmlCompat.FROM_HTML_MODE_LEGACY);
             findPreference(PREFERENCE_LOGOUT).setSummary(formattedSummary);
+        } else {
+            findPreference(PREFERENCE_LOGOUT).setSummary(null);
+        }
+    }
+
+    private void updateActionBar() {
+        // Do not call from onCreate; ActionBar is not yet available at that point
+        if (SynchronizationSettings.isProviderConnected()) {
             updateLastSyncReport(SynchronizationSettings.isLastSyncSuccessful(),
                     SynchronizationSettings.getLastSyncAttempt());
         } else {
-            findPreference(PREFERENCE_LOGOUT).setSummary(null);
             ((AppCompatActivity) getActivity()).getSupportActionBar().setSubtitle(null);
         }
     }
@@ -154,7 +165,13 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(getContext());
         builder.setTitle(R.string.dialog_choose_sync_service_title);
 
-        SynchronizationProvider[] providers = SynchronizationProvider.values();
+        DialogSyncProviderChooserBinding viewBinding = DialogSyncProviderChooserBinding.inflate(getLayoutInflater());
+        builder.setView(viewBinding.getRoot());
+        viewBinding.moreInformation.setOnClickListener(v ->
+                IntentUtils.openInBrowser(getContext(), "https://antennapod.org/s/sync-help"));
+        Dialog dialog = builder.show();
+
+        SyncProviderType[] providers = SyncProviderType.values();
         ListAdapter adapter = new ArrayAdapter<>(getContext(), R.layout.alertdialog_sync_provider_chooser, providers) {
 
             ViewHolder holder;
@@ -164,10 +181,10 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
                 TextView title;
             }
 
+            @NonNull
             public View getView(int position, View convertView, ViewGroup parent) {
-                final LayoutInflater inflater = LayoutInflater.from(getContext());
                 if (convertView == null) {
-                    convertView = inflater.inflate(R.layout.alertdialog_sync_provider_chooser, null);
+                    convertView = View.inflate(getContext(), R.layout.alertdialog_sync_provider_chooser, null);
                     holder = new ViewHolder();
                     holder.icon = convertView.findViewById(R.id.icon);
                     holder.title = convertView.findViewById(R.id.title);
@@ -175,15 +192,15 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
                 } else {
                     holder = (ViewHolder) convertView.getTag();
                 }
-                SynchronizationProvider synchronizationProvider = getItem(position);
-                holder.title.setText(getProviderSummary(synchronizationProvider));
-                holder.icon.setImageResource(getProviderIcon(synchronizationProvider));
+                SyncProviderType providerType = getItem(position);
+                holder.title.setText(getProviderSummary(providerType));
+                holder.icon.setImageResource(getProviderIcon(providerType));
                 return convertView;
             }
         };
-
-        builder.setAdapter(adapter, (dialog, which) -> {
-            switch (providers[which]) {
+        viewBinding.providerList.setAdapter(adapter);
+        viewBinding.providerList.setOnItemClickListener((parent, view, position, id) -> {
+            switch (providers[position]) {
                 case GPODDER_NET:
                     new GpodderAuthenticationFragment()
                             .show(getChildFragmentManager(), GpodderAuthenticationFragment.TAG);
@@ -195,13 +212,13 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
                 default:
                     break;
             }
+            dialog.dismiss();
             updateScreen();
         });
 
-        builder.show();
     }
 
-    private boolean isProviderSelected(@NonNull SynchronizationProvider provider) {
+    private boolean isProviderSelected(@NonNull SyncProviderType provider) {
         String selectedSyncProviderKey = getSelectedSyncProviderKey();
         return provider.getIdentifier().equals(selectedSyncProviderKey);
     }
@@ -218,7 +235,7 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
         ((AppCompatActivity) getActivity()).getSupportActionBar().setSubtitle(status);
     }
 
-    private @StringRes int getProviderSummary(SynchronizationProvider provider) {
+    private @StringRes int getProviderSummary(SyncProviderType provider) {
         switch (provider) {
             case GPODDER_NET:
                 return R.string.gpodnet_description;
@@ -229,7 +246,7 @@ public class SynchronizationPreferencesFragment extends AnimatedPreferenceFragme
         }
     }
 
-    private @DrawableRes int getProviderIcon(SynchronizationProvider provider) {
+    private @DrawableRes int getProviderIcon(SyncProviderType provider) {
         switch (provider) {
             case GPODDER_NET:
                 return R.drawable.gpodder_icon;

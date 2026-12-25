@@ -9,6 +9,7 @@ import android.database.DefaultDatabaseErrorHandler;
 import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteDatabase.CursorFactory;
+import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.text.TextUtils;
 import android.util.Log;
@@ -22,6 +23,7 @@ import de.danoeh.antennapod.model.feed.FeedFunding;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +37,7 @@ import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedItemFilter;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
+import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.model.download.DownloadResult;
 import de.danoeh.antennapod.model.feed.SortOrder;
 import de.danoeh.antennapod.storage.database.mapper.FeedItemFilterQuery;
@@ -53,7 +56,8 @@ public class PodDBAdapter {
 
     private static final String TAG = "PodDBAdapter";
     public static final String DATABASE_NAME = "Antennapod.db";
-    public static final int VERSION = 3140000;
+    public static final int UPSTREAM_VERSION = 3110000;
+    public static final int VERSION = ForkDatabaseUpgrader.toForkVersion(UPSTREAM_VERSION);
 
     /**
      * Maximum number of arguments for IN-operator.
@@ -134,10 +138,17 @@ public class PodDBAdapter {
     public static final String KEY_HIGHLIGHT_IMAGE_URL = "cover_image_url";
     public static final String KEY_HIGHLIGHT_TEXT = "text";
     public static final String KEY_HIGHLIGHT_NOTE = "note";
+    public static final String KEY_TEXT_STATUS = "text_status";
+    public static final String KEY_ROAM_BLOCK = "roam_block";
     public static final String KEY_POSITION_SEC = "position_sec";
+    public static final String KEY_START_POSITION_SEC = "start_position_sec";
+    public static final String KEY_READWISE_ID = "readwise_id";
     public static final String KEY_CAPTURED_AT = "captured_at";
     public static final String KEY_SYNCED_READWISE = "synced_readwise";
     public static final String KEY_SYNCED_ROAM = "synced_roam";
+    public static final String KEY_STARRED = "starred";
+    public static final String KEY_TEXT_EDITED = "text_edited";
+    public static final String KEY_DELETION_REQUESTED = "deletion_requested";
     public static final String KEY_FEED_PRIORITY = "feed_priority";
 
     // Table names
@@ -190,8 +201,7 @@ public class PodDBAdapter {
             + KEY_FEED_SKIP_ENDING + " INTEGER DEFAULT 0,"
             + KEY_EPISODE_NOTIFICATION + " INTEGER DEFAULT 0,"
             + KEY_STATE + " INTEGER DEFAULT " + Feed.STATE_SUBSCRIBED + ","
-            + KEY_NEW_EPISODES_ACTION + " INTEGER DEFAULT 0,"
-            + KEY_FEED_PRIORITY + " INTEGER DEFAULT " + FeedPreferences.DEFAULT_PRIORITY + ")";
+            + KEY_NEW_EPISODES_ACTION + " INTEGER DEFAULT 0)";
 
     private static final String CREATE_TABLE_FEED_ITEMS = "CREATE TABLE "
             + TABLE_NAME_FEED_ITEMS + " (" + TABLE_PRIMARY_KEY
@@ -263,20 +273,14 @@ public class PodDBAdapter {
             + TABLE_NAME_FAVORITES + "(" + KEY_ID + " INTEGER PRIMARY KEY,"
             + KEY_FEEDITEM + " INTEGER," + KEY_FEED + " INTEGER)";
 
-    static final String CREATE_TABLE_PODCAST_HIGHLIGHTS = "CREATE TABLE "
-            + TABLE_NAME_PODCAST_HIGHLIGHTS + " ("
-            + TABLE_PRIMARY_KEY
-            + KEY_HIGHLIGHT_FEED_ITEM_ID + " INTEGER NOT NULL,"
-            + KEY_PODCAST_NAME + " TEXT,"
-            + KEY_EPISODE_TITLE + " TEXT,"
-            + KEY_EPISODE_URL + " TEXT,"
-            + KEY_HIGHLIGHT_IMAGE_URL + " TEXT,"
-            + KEY_HIGHLIGHT_TEXT + " TEXT NOT NULL,"
-            + KEY_HIGHLIGHT_NOTE + " TEXT,"
-            + KEY_POSITION_SEC + " INTEGER NOT NULL,"
-            + KEY_CAPTURED_AT + " INTEGER NOT NULL,"
-            + KEY_SYNCED_READWISE + " INTEGER DEFAULT 0,"
-            + KEY_SYNCED_ROAM + " INTEGER DEFAULT 0)";
+    private static final String SET_CHANGED_HIGHLIGHT_STATUS =
+            KEY_TEXT_STATUS + "=" + PodcastHighlight.TEXT_READY + ", "
+            + KEY_SYNCED_READWISE + "=CASE WHEN " + KEY_SYNCED_READWISE + "="
+            + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + PodcastHighlight.SYNC_NOT_REQUESTED
+            + " ELSE " + PodcastHighlight.SYNC_PENDING + " END, "
+            + KEY_SYNCED_ROAM + "=CASE WHEN " + KEY_ROAM_BLOCK + " IS NULL OR " + KEY_SYNCED_ROAM + "="
+            + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + KEY_SYNCED_ROAM
+            + " ELSE " + PodcastHighlight.SYNC_PENDING + " END";
 
     /**
      * All the tables in the database
@@ -295,6 +299,8 @@ public class PodDBAdapter {
     public static final String SELECT_KEY_ITEM_ID = "item_id";
     public static final String SELECT_KEY_MEDIA_ID = "media_id";
     public static final String SELECT_KEY_FEED_ID = "feed_id";
+    public static final String SELECT_KEY_IS_FAVORITE = "is_favorite";
+    public static final String SELECT_KEY_IS_IN_QUEUE = "is_in_queue";
 
     private static final String KEYS_FEED_ITEM_WITHOUT_DESCRIPTION =
             TABLE_NAME_FEED_ITEMS + "." + KEY_ID + " AS " + SELECT_KEY_ITEM_ID + ", "
@@ -312,7 +318,11 @@ public class PodDBAdapter {
             + TABLE_NAME_FEED_ITEMS + "." + KEY_PODCASTINDEX_CHAPTER_URL + ", "
             + TABLE_NAME_FEED_ITEMS + "." + KEY_SOCIAL_INTERACT_URL + ", "
             + TABLE_NAME_FEED_ITEMS + "." + KEY_PODCASTINDEX_TRANSCRIPT_TYPE + ", "
-            + TABLE_NAME_FEED_ITEMS + "." + KEY_PODCASTINDEX_TRANSCRIPT_URL;
+            + TABLE_NAME_FEED_ITEMS + "." + KEY_PODCASTINDEX_TRANSCRIPT_URL + ", "
+            + TABLE_NAME_FEED_ITEMS + "." + KEY_ID + " IN (SELECT " + TABLE_NAME_FAVORITES + "." + KEY_FEEDITEM
+            + " FROM " + TABLE_NAME_FAVORITES + ") AS " + SELECT_KEY_IS_FAVORITE + ", "
+            + TABLE_NAME_FEED_ITEMS + "." + KEY_ID + " IN (SELECT " + TABLE_NAME_QUEUE + "." + KEY_FEEDITEM
+            + " FROM " + TABLE_NAME_QUEUE + ") AS " + SELECT_KEY_IS_IN_QUEUE;
 
     private static final String KEYS_FEED_MEDIA =
             TABLE_NAME_FEED_MEDIA + "." + KEY_ID + " AS " + SELECT_KEY_MEDIA_ID + ", "
@@ -381,7 +391,7 @@ public class PodDBAdapter {
             "SELECT " + KEYS_FEED_ITEM_WITHOUT_DESCRIPTION + ", " + KEYS_FEED_MEDIA
             + " FROM " + TABLE_NAME_FEED_ITEMS
             + JOIN_FEED_ITEM_AND_MEDIA;
-    public static final String SELECT_WHERE_FEED_IS_SUBSCRIBED = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
+    private static final String SELECT_WHERE_FEED_IS_SUBSCRIBED = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
             + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
             + " WHERE " + KEY_STATE + "=" + Feed.STATE_SUBSCRIBED + ")";
 
@@ -411,7 +421,6 @@ public class PodDBAdapter {
         SQLiteDatabase newDb;
         try {
             newDb = dbHelper.getWritableDatabase();
-            newDb.disableWriteAheadLogging();
         } catch (SQLException ex) {
             Log.e(TAG, Log.getStackTraceString(ex));
             newDb = dbHelper.getReadableDatabase();
@@ -445,6 +454,18 @@ public class PodDBAdapter {
         instance = null;
     }
 
+    public void walCheckpoint() {
+        if (db == null || !db.isOpen() || !db.isWriteAheadLoggingEnabled()) {
+            return;
+        }
+        try (Cursor cursor = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null)) {
+            cursor.moveToFirst();
+            Log.d(TAG, "WAL checkpoint result: " + DatabaseUtils.dumpCurrentRowToString(cursor));
+        } catch (SQLiteException e) {
+            Log.e(TAG, "wal_checkpoint PRAGMA failed", e);
+        }
+    }
+
     public static boolean deleteDatabase() {
         PodDBAdapter adapter = getInstance();
         adapter.open();
@@ -452,6 +473,7 @@ public class PodDBAdapter {
             for (String tableName : ALL_TABLES) {
                 adapter.db.delete(tableName, "1", null);
             }
+            adapter.db.delete("sqlite_sequence", null, null);
             return true;
         } finally {
             adapter.close();
@@ -768,9 +790,9 @@ public class PodDBAdapter {
      *
      * @param played             New read status of items. See @FeedItem
      * @param resetMediaPosition Should the postition of the media item be reset?
-     * @param items              Array of items to upgrade
+     * @param items              List of items to upgrade
      */
-    public void setFeedItemRead(int played, boolean resetMediaPosition, FeedItem... items) {
+    public void setFeedItemsRead(int played, boolean resetMediaPosition, List<FeedItem> items) {
         try {
             db.beginTransactionNonExclusive();
             ContentValues values = new ContentValues();
@@ -882,29 +904,23 @@ public class PodDBAdapter {
     /**
      * Adds the item to favorites
      */
-    public void addFavoriteItem(FeedItem item) {
-        // don't add an item that's already there...
-        if (isItemInFavorites(item)) {
-            Log.d(TAG, "item already in favorites");
+    public void addFavoriteItems(List<FeedItem> items) {
+        if (items.isEmpty()) {
             return;
         }
-        ContentValues values = new ContentValues();
-        values.put(KEY_FEEDITEM, item.getId());
-        values.put(KEY_FEED, item.getFeedId());
-        db.insert(TABLE_NAME_FAVORITES, null, values);
+        db.execSQL("INSERT INTO " + TABLE_NAME_FAVORITES + " (" + KEY_FEEDITEM + ", " + KEY_FEED + ")"
+                + " SELECT " + KEY_ID + ", " + KEY_FEED
+                + " FROM " + TABLE_NAME_FEED_ITEMS
+                + " WHERE " + KEY_ID + " IN (" + getItemIds(items) + ")"
+                + " AND " + KEY_ID + " NOT IN (SELECT " + KEY_FEEDITEM + " FROM " + TABLE_NAME_FAVORITES + ")");
     }
 
-    public void removeFavoriteItem(FeedItem item) {
-        db.execSQL("DELETE FROM " + TABLE_NAME_FAVORITES + " WHERE " + KEY_FEEDITEM + "=" + item.getId());
-    }
-
-    private boolean isItemInFavorites(FeedItem item) {
-        String query = String.format(Locale.US, "SELECT %s from %s WHERE %s=%d",
-                KEY_ID, TABLE_NAME_FAVORITES, KEY_FEEDITEM, item.getId());
-        Cursor c = db.rawQuery(query, null);
-        int count = c.getCount();
-        c.close();
-        return count > 0;
+    public void removeFavoriteItems(List<FeedItem> items) {
+        if (items.isEmpty()) {
+            return;
+        }
+        db.execSQL("DELETE FROM " + TABLE_NAME_FAVORITES
+                + " WHERE " + KEY_FEEDITEM + " IN (" + getItemIds(items) + ")");
     }
 
     public void setQueue(List<FeedItem> queue) {
@@ -1016,8 +1032,9 @@ public class PodDBAdapter {
         return db.rawQuery(query, null);
     }
 
-    public final Cursor getFeedCursorDownloadUrls() {
-        return db.query(TABLE_NAME_FEEDS, new String[]{KEY_ID, KEY_DOWNLOAD_URL}, null, null, null, null, null);
+    public final Cursor getFeedCursorDownloadUrls(boolean subscribedOnly) {
+        String selection = subscribedOnly ? KEY_STATE + "=" + Feed.STATE_SUBSCRIBED : null;
+        return db.query(TABLE_NAME_FEEDS, new String[]{KEY_ID, KEY_DOWNLOAD_URL}, selection, null, null, null, null);
     }
 
     /**
@@ -1029,6 +1046,7 @@ public class PodDBAdapter {
     public final Cursor getItemsOfFeedCursor(final Feed feed, FeedItemFilter filter, SortOrder sortOrder,
                                              int offset, int limit) {
         String orderByQuery = FeedItemSortQuery.generateFrom(sortOrder);
+        filter = new FeedItemFilter(filter, FeedItemFilter.INCLUDE_ALL_FEED_STATES);
         String filterQuery = FeedItemFilterQuery.generateFrom(filter);
         String whereClauseAnd = "".equals(filterQuery) ? "" : " AND " + filterQuery;
         final String query = SELECT_FEED_ITEMS_AND_MEDIA
@@ -1117,12 +1135,6 @@ public class PodDBAdapter {
         return db.rawQuery(query, null);
     }
 
-    public final Cursor getFavoritesIdsCursor() {
-        final String query = "SELECT " + TABLE_NAME_FAVORITES + "." + KEY_FEEDITEM
-                + " FROM " + TABLE_NAME_FAVORITES;
-        return db.rawQuery(query, null);
-    }
-
     public void setFeedItems(int oldState, int newState) {
         setFeedItems(oldState, newState, 0);
     }
@@ -1148,6 +1160,30 @@ public class PodDBAdapter {
         return db.rawQuery(query, null);
     }
 
+    public final Cursor getAutoDownloadCandidatesCursor(boolean globalAutoDownloadEnabled, boolean includeQueue) {
+        String feedAutoDownloadCondition = globalAutoDownloadEnabled
+                ? "!=" + FeedPreferences.AutoDownloadSetting.DISABLED.code
+                : "=" + FeedPreferences.AutoDownloadSetting.ENABLED.code;
+        String feedHasAutoDownload = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
+                + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
+                + " WHERE " + KEY_STATE + "=" + Feed.STATE_SUBSCRIBED
+                + " AND " + KEY_AUTO_DOWNLOAD_ENABLED + feedAutoDownloadCondition + ")";
+        String feedIsNotLocal = TABLE_NAME_FEED_ITEMS + "." + KEY_FEED
+                + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
+                + " WHERE " + KEY_DOWNLOAD_URL + " IS NULL OR " + KEY_DOWNLOAD_URL
+                + " NOT LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%')";
+        String queueCondition = includeQueue ? " OR " + SELECT_KEY_IS_IN_QUEUE : "";
+        final String query = SELECT_FEED_ITEMS_AND_MEDIA
+                + " WHERE " + TABLE_NAME_FEED_ITEMS + "." + KEY_AUTO_DOWNLOAD_ENABLED + "!=0"
+                + " AND " + TABLE_NAME_FEED_MEDIA + "." + KEY_ID + " IS NOT NULL"
+                + " AND " + TABLE_NAME_FEED_MEDIA + "." + KEY_DOWNLOAD_DATE + "=0"
+                + " AND " + feedIsNotLocal
+                + " AND ((" + TABLE_NAME_FEED_ITEMS + "." + KEY_READ + "=" + FeedItem.NEW
+                + " AND " + feedHasAutoDownload + ")" + queueCondition + ")"
+                + " ORDER BY " + TABLE_NAME_FEED_ITEMS + "." + KEY_PUBDATE + " DESC";
+        return db.rawQuery(query, null);
+    }
+
     public final Cursor getEpisodeCountCursor(FeedItemFilter filter) {
         String filterQuery = FeedItemFilterQuery.generateFrom(filter);
         String whereClause = "".equals(filterQuery) ? "" : " WHERE " + filterQuery;
@@ -1157,6 +1193,7 @@ public class PodDBAdapter {
     }
 
     public final Cursor getFeedEpisodeCountCursor(long feedId, FeedItemFilter filter) {
+        filter = new FeedItemFilter(filter, FeedItemFilter.INCLUDE_ALL_FEED_STATES);
         String filterQuery = FeedItemFilterQuery.generateFrom(filter);
         String whereAndClause = "".equals(filterQuery) ? "" : " AND " + filterQuery;
         final String query = "SELECT count(" + TABLE_NAME_FEED_ITEMS + "." + KEY_ID + ") FROM " + TABLE_NAME_FEED_ITEMS
@@ -1289,9 +1326,14 @@ public class PodDBAdapter {
                                 + " THEN (" + playedTime + ") ELSE 0 END), 0) AS played_time, "
                         + "IFNULL(SUM(" + TABLE_NAME_FEED_MEDIA + "." + KEY_DURATION + "), 0) AS total_time, "
                         + "SUM(CASE WHEN " + TABLE_NAME_FEED_MEDIA + "." + KEY_DOWNLOAD_DATE + " > 0"
+                                + " OR " + TABLE_NAME_FEEDS + "." + KEY_DOWNLOAD_URL
+                                + " LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%'"
                                 + " THEN 1 ELSE 0 END) AS num_downloaded, "
                         + "SUM(CASE WHEN " + TABLE_NAME_FEED_MEDIA + "." + KEY_DOWNLOAD_DATE + " > 0"
-                                + " THEN " + TABLE_NAME_FEED_MEDIA + "." + KEY_SIZE + " ELSE 0 END) AS download_size, "
+                                + " OR " + TABLE_NAME_FEEDS + "." + KEY_DOWNLOAD_URL
+                                + " LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%'"
+                                + " THEN " + TABLE_NAME_FEED_MEDIA + "." + KEY_SIZE
+                                + " ELSE 0 END) AS download_size, "
                         + "SUM(CASE WHEN " + TABLE_NAME_FEED_ITEMS + "." + KEY_READ + " != " + FeedItem.PLAYED
                                 + " AND " + TABLE_NAME_FEED_ITEMS + "." + KEY_PUBDATE + " >= " + sixMonthsAgo
                                 + " THEN 1 ELSE 0 END) AS num_recent_unplayed "
@@ -1321,17 +1363,18 @@ public class PodDBAdapter {
 
     public int getQueueSize() {
         final String query = String.format("SELECT COUNT(%s) FROM %s", KEY_ID, TABLE_NAME_QUEUE);
-        Cursor c = db.rawQuery(query, null);
-        int result = 0;
-        if (c.moveToFirst()) {
-            result = c.getInt(0);
+        try (Cursor c = db.rawQuery(query, null)) {
+            if (c.moveToFirst()) {
+                return c.getInt(0);
+            }
+            return 0;
         }
-        c.close();
-        return result;
     }
 
     public final Map<Long, Integer> getFeedCounters(FeedCounter setting, long... feedIds) {
         String whereRead;
+        String localFeedCondition = KEY_FEED + " IN (SELECT " + KEY_ID + " FROM " + TABLE_NAME_FEEDS
+                + " WHERE " + KEY_DOWNLOAD_URL + " LIKE '" + Feed.PREFIX_LOCAL_FOLDER + "%')";
         switch (setting) {
             case SHOW_NEW:
                 whereRead = KEY_READ + "=" + FeedItem.NEW;
@@ -1341,12 +1384,12 @@ public class PodDBAdapter {
                         + " OR " + KEY_READ + "=" + FeedItem.UNPLAYED + ")";
                 break;
             case SHOW_DOWNLOADED:
-                whereRead = KEY_DOWNLOAD_DATE + ">0";
+                whereRead = "(" + KEY_DOWNLOAD_DATE + ">0 OR " + localFeedCondition + ")";
                 break;
             case SHOW_DOWNLOADED_UNPLAYED:
                 whereRead = "(" + KEY_READ + "=" + FeedItem.NEW
                         + " OR " + KEY_READ + "=" + FeedItem.UNPLAYED + ")"
-                        + " AND " + KEY_DOWNLOAD_DATE + ">0";
+                        + " AND (" + KEY_DOWNLOAD_DATE + ">0 OR " + localFeedCondition + ")";
                 break;
             case SHOW_NONE:
                 // deliberate fall-through
@@ -1380,16 +1423,17 @@ public class PodDBAdapter {
                 + " WHERE " + limitFeeds + " "
                 + whereRead + " GROUP BY " + KEY_FEED;
 
-        Cursor c = db.rawQuery(query, null);
         Map<Long, Integer> result = new HashMap<>();
-        if (c.moveToFirst()) {
+        try (Cursor c = db.rawQuery(query, null)) {
+            if (!c.moveToFirst()) {
+                return result;
+            }
             do {
                 long feedId = c.getLong(0);
                 int count = c.getInt(1);
                 result.put(feedId, count);
             } while (c.moveToNext());
         }
-        c.close();
         return result;
     }
 
@@ -1404,16 +1448,17 @@ public class PodDBAdapter {
                 + " FROM " + TABLE_NAME_FEED_ITEMS
                 + " GROUP BY " + KEY_FEED;
 
-        Cursor c = db.rawQuery(query, null);
         Map<Long, Long> result = new HashMap<>();
-        if (c.moveToFirst()) {
+        try (Cursor c = db.rawQuery(query, null)) {
+            if (!c.moveToFirst()) {
+                return result;
+            }
             do {
                 long feedId = c.getLong(0);
                 long date = c.getLong(1);
                 result.put(feedId, date);
             } while (c.moveToNext());
         }
-        c.close();
         return result;
     }
 
@@ -1440,7 +1485,7 @@ public class PodDBAdapter {
      *
      * @return A cursor with all search results in SEL_FI_EXTRA selection.
      */
-    public Cursor searchItems(long feedID, String searchQuery, int state) {
+    public Cursor searchItems(long feedID, String searchQuery, FeedItemFilter filter) {
         final String[] queryWords = prepareSearchQuery(searchQuery);
 
         String queryFeedId;
@@ -1453,8 +1498,12 @@ public class PodDBAdapter {
         }
 
         String queryStart = SELECT_FEED_ITEMS_AND_MEDIA_WITH_DESCRIPTION + " WHERE " + queryFeedId;
-        if (state == Feed.STATE_SUBSCRIBED && feedID == 0) {
-            queryStart += " AND " + SELECT_WHERE_FEED_IS_SUBSCRIBED;
+        FeedItemFilter effectiveFilter = feedID != 0
+                ? new FeedItemFilter(filter, FeedItemFilter.INCLUDE_ALL_FEED_STATES)
+                : filter;
+        String filterQuery = FeedItemFilterQuery.generateFrom(effectiveFilter);
+        if (!filterQuery.isEmpty()) {
+            queryStart += " AND " + filterQuery;
         }
         queryStart += " AND (";
         StringBuilder sb = new StringBuilder(queryStart);
@@ -1482,10 +1531,23 @@ public class PodDBAdapter {
      *
      * @return A cursor with all search results in SEL_FI_EXTRA selection.
      */
-    public Cursor searchFeeds(String searchQuery, int state) {
+    public Cursor searchFeeds(String searchQuery, FeedItemFilter filter) {
         final String[] queryWords = prepareSearchQuery(searchQuery);
+        List<String> allowedStates = new ArrayList<>();
+        if (filter.includeSubscribed) {
+            allowedStates.add(String.valueOf(Feed.STATE_SUBSCRIBED));
+        }
+        if (filter.includeArchived) {
+            allowedStates.add(String.valueOf(Feed.STATE_ARCHIVED));
+        }
+        if (filter.includeNotSubscribed) {
+            allowedStates.add(String.valueOf(Feed.STATE_NOT_SUBSCRIBED));
+        }
+        if (allowedStates.isEmpty()) {
+            allowedStates.add(String.valueOf(Feed.STATE_SUBSCRIBED));
+        }
         String queryStart = "SELECT " + KEYS_FEED + " FROM " + TABLE_NAME_FEEDS
-                + " WHERE " + KEY_STATE + " = " + state;
+                + " WHERE " + KEY_STATE + " IN (" + TextUtils.join(",", allowedStates) + ")";
         StringBuilder sb = new StringBuilder(queryStart);
 
         for (int i = 0; i < queryWords.length; i++) {
@@ -1506,6 +1568,17 @@ public class PodDBAdapter {
         return db.rawQuery(sb.toString(), null);
     }
 
+    private String getItemIds(List<FeedItem> items) {
+        StringBuilder itemIds = new StringBuilder();
+        for (FeedItem item : items) {
+            if (itemIds.length() != 0) {
+                itemIds.append(",");
+            }
+            itemIds.append(item.getId());
+        }
+        return itemIds.toString();
+    }
+
     /**
      * Insert raw data to the database.
      * Call method only for unit tests.
@@ -1515,8 +1588,8 @@ public class PodDBAdapter {
         db.insert(table, null, values);
     }
 
-    public void insertPodcastHighlight(de.danoeh.antennapod.model.feed.PodcastHighlight highlight) {
-        android.content.ContentValues values = new android.content.ContentValues();
+    public void insertPodcastHighlight(PodcastHighlight highlight) {
+        ContentValues values = new ContentValues();
         values.put(KEY_HIGHLIGHT_FEED_ITEM_ID, highlight.getFeedItemId());
         values.put(KEY_PODCAST_NAME, highlight.getPodcastName());
         values.put(KEY_EPISODE_TITLE, highlight.getEpisodeTitle());
@@ -1524,17 +1597,24 @@ public class PodDBAdapter {
         values.put(KEY_HIGHLIGHT_IMAGE_URL, highlight.getCoverImageUrl());
         values.put(KEY_HIGHLIGHT_TEXT, highlight.getText());
         values.put(KEY_HIGHLIGHT_NOTE, highlight.getNote());
+        values.put(KEY_TEXT_STATUS, highlight.getTextStatus());
         values.put(KEY_POSITION_SEC, highlight.getPositionSec());
+        values.put(KEY_START_POSITION_SEC, highlight.getStartPositionSec());
         values.put(KEY_CAPTURED_AT, highlight.getCapturedAt());
         values.put(KEY_SYNCED_READWISE, highlight.getSyncedReadwise());
+        values.put(KEY_READWISE_ID, highlight.getReadwiseId());
         values.put(KEY_SYNCED_ROAM, highlight.getSyncedRoam());
+        values.put(KEY_ROAM_BLOCK, highlight.getRoamBlock());
+        values.put(KEY_STARRED, highlight.isStarred());
+        values.put(KEY_TEXT_EDITED, highlight.isTextEdited());
+        values.put(KEY_DELETION_REQUESTED, false);
         long id = db.insert(TABLE_NAME_PODCAST_HIGHLIGHTS, null, values);
         highlight.setId(id);
     }
 
-    public Cursor getPodcastHighlightsCursor() {
-        return db.query(TABLE_NAME_PODCAST_HIGHLIGHTS, null, null, null, null, null,
-                KEY_CAPTURED_AT + " DESC");
+    public Cursor getPodcastHighlightsCursor(boolean deletionRequested) {
+        return db.query(TABLE_NAME_PODCAST_HIGHLIGHTS, null, KEY_DELETION_REQUESTED + "=?",
+                new String[]{deletionRequested ? "1" : "0"}, null, null, KEY_CAPTURED_AT + " DESC");
     }
 
     public Cursor getPodcastHighlightCursor(long id) {
@@ -1543,25 +1623,101 @@ public class PodDBAdapter {
     }
 
     public void updatePodcastHighlightSyncStatus(long id, int syncedReadwise) {
-        android.content.ContentValues values = new android.content.ContentValues();
+        ContentValues values = new ContentValues();
         values.put(KEY_SYNCED_READWISE, syncedReadwise);
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
                 new String[]{String.valueOf(id)});
     }
 
+    public void setPodcastHighlightReadwiseSyncedIfUnchanged(PodcastHighlight highlight) {
+        ContentValues readwiseId = new ContentValues();
+        readwiseId.put(KEY_READWISE_ID, highlight.getReadwiseId());
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, readwiseId, KEY_ID + "=?",
+                new String[]{String.valueOf(highlight.getId())});
+
+        setPodcastHighlightSyncedIfUnchanged(highlight, KEY_SYNCED_READWISE);
+    }
+
+    public void setPodcastHighlightRoamSyncedIfUnchanged(PodcastHighlight highlight) {
+        setPodcastHighlightSyncedIfUnchanged(highlight, KEY_SYNCED_ROAM);
+    }
+
+    private void setPodcastHighlightSyncedIfUnchanged(PodcastHighlight highlight, String statusColumn) {
+        ContentValues values = new ContentValues();
+        values.put(statusColumn, PodcastHighlight.SYNC_SYNCED);
+        String note = highlight.getNote() == null ? "" : highlight.getNote();
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values,
+                KEY_ID + "=? AND " + KEY_HIGHLIGHT_TEXT + "=? AND IFNULL(" + KEY_HIGHLIGHT_NOTE + ", '')=? AND "
+                        + KEY_START_POSITION_SEC + "=? AND " + statusColumn + "!=?",
+                new String[]{String.valueOf(highlight.getId()), highlight.getText(), note,
+                        String.valueOf(highlight.getStartPositionSec()),
+                        String.valueOf(PodcastHighlight.SYNC_NOT_REQUESTED)});
+    }
+
     public void updatePodcastHighlightRoamSyncStatus(long id, int syncedRoam) {
-        android.content.ContentValues values = new android.content.ContentValues();
+        ContentValues values = new ContentValues();
         values.put(KEY_SYNCED_ROAM, syncedRoam);
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
                 new String[]{String.valueOf(id)});
     }
 
+    public void setPodcastHighlightRoamBlock(long id, String roamBlock) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_ROAM_BLOCK, roamBlock);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
+                new String[]{String.valueOf(id)});
+    }
+
     public void updatePodcastHighlightTextAndNote(long id, String text, String note) {
-        android.content.ContentValues values = new android.content.ContentValues();
+        db.execSQL("UPDATE " + TABLE_NAME_PODCAST_HIGHLIGHTS
+                + " SET " + KEY_TEXT_EDITED + "=CASE WHEN " + KEY_HIGHLIGHT_TEXT + "=? THEN " + KEY_TEXT_EDITED
+                + " ELSE 1 END, " + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_HIGHLIGHT_NOTE + "=?, "
+                + SET_CHANGED_HIGHLIGHT_STATUS
+                + " WHERE " + KEY_ID + "=?", new Object[]{text, text, note, id});
+    }
+
+    public void updatePodcastHighlightPassage(long id, int startPositionSec, int endPositionSec, String text) {
+        db.execSQL("UPDATE " + TABLE_NAME_PODCAST_HIGHLIGHTS
+                + " SET " + KEY_START_POSITION_SEC + "=?, " + KEY_POSITION_SEC + "=?, "
+                + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_TEXT_EDITED + "=0, "
+                + SET_CHANGED_HIGHLIGHT_STATUS
+                + " WHERE " + KEY_ID + "=?", new Object[]{startPositionSec, endPositionSec, text, id});
+    }
+
+    public void updatePodcastHighlightTextStatus(long id, int oldStatus, int newStatus) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_TEXT_STATUS, newStatus);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=? AND " + KEY_TEXT_STATUS + "=?",
+                new String[]{String.valueOf(id), String.valueOf(oldStatus)});
+    }
+
+    public void setPodcastHighlightTranscription(long id, int textStatus, String text,
+            int startPositionSec, int endPositionSec) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_TEXT_STATUS, textStatus);
         values.put(KEY_HIGHLIGHT_TEXT, text);
-        values.put(KEY_HIGHLIGHT_NOTE, note);
-        values.put(KEY_SYNCED_READWISE, de.danoeh.antennapod.model.feed.PodcastHighlight.SYNC_PENDING);
-        values.put(KEY_SYNCED_ROAM, de.danoeh.antennapod.model.feed.PodcastHighlight.SYNC_PENDING);
+        values.put(KEY_START_POSITION_SEC, startPositionSec);
+        values.put(KEY_POSITION_SEC, endPositionSec);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=? AND " + KEY_TEXT_STATUS + "=?",
+                new String[]{String.valueOf(id), String.valueOf(PodcastHighlight.TEXT_IN_PROGRESS)});
+    }
+
+    public void setPodcastHighlightStarred(long id, boolean starred) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_STARRED, starred);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void requestPodcastHighlightDeletion(long id, boolean fromReadwise, boolean fromRoam) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_DELETION_REQUESTED, true);
+        if (!fromReadwise) {
+            values.put(KEY_SYNCED_READWISE, PodcastHighlight.SYNC_NOT_REQUESTED);
+        }
+        if (!fromRoam) {
+            values.put(KEY_SYNCED_ROAM, PodcastHighlight.SYNC_NOT_REQUESTED);
+        }
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
                 new String[]{String.valueOf(id)});
     }
@@ -1616,7 +1772,6 @@ public class PodDBAdapter {
             db.execSQL(CREATE_TABLE_QUEUE);
             db.execSQL(CREATE_TABLE_SIMPLECHAPTERS);
             db.execSQL(CREATE_TABLE_FAVORITES);
-            db.execSQL(CREATE_TABLE_PODCAST_HIGHLIGHTS);
 
             db.execSQL(CREATE_INDEX_FEEDITEMS_FEED);
             db.execSQL(CREATE_INDEX_FEEDITEMS_PUBDATE);
@@ -1624,12 +1779,13 @@ public class PodDBAdapter {
             db.execSQL(CREATE_INDEX_FEEDMEDIA_FEEDITEM);
             db.execSQL(CREATE_INDEX_QUEUE_FEEDITEM);
             db.execSQL(CREATE_INDEX_SIMPLECHAPTERS_FEEDITEM);
+            ForkDatabaseUpgrader.create(db);
         }
 
         @Override
         public void onUpgrade(final SQLiteDatabase db, final int oldVersion, final int newVersion) {
             Log.w("DBAdapter", "Upgrading from version " + oldVersion + " to " + newVersion + ".");
-            DBUpgrader.upgrade(db, oldVersion, newVersion);
+            ForkDatabaseUpgrader.upgrade(db, oldVersion);
         }
     }
 }
