@@ -417,6 +417,7 @@ public class Media3PlaybackService extends MediaLibraryService {
             playedDurationCountedUntil = (int) newPosition.positionMs;
             if (!PlaybackServiceInterface.isPlaying) {
                 saveCurrentPosition();
+                updateWidget();
             }
         }
 
@@ -444,12 +445,7 @@ public class Media3PlaybackService extends MediaLibraryService {
                             playbackStartPosition, false);
                 }
             }
-            WidgetUpdater.WidgetState widgetState = new WidgetUpdater.WidgetState(currentPlayable,
-                    PlaybackServiceInterface.isPlaying ? PlayerStatus.PLAYING : PlayerStatus.PAUSED,
-                    (int) player.getContentPosition(), (int) player.getDuration(),
-                    player.getPlaybackParameters().speed);
-            Schedulers.io().scheduleDirect(() ->
-                    WidgetUpdater.updateWidget(Media3PlaybackService.this, widgetState));
+            updateWidget();
             updatePlaybackPreferences();
 
             // Auto-enable sleep timer when playback starts
@@ -723,6 +719,14 @@ public class Media3PlaybackService extends MediaLibraryService {
         if (status != statusBefore || (currentPlayable != null && currentPlayable.getId() != mediaBefore)) {
             EventBus.getDefault().post(new PlayerStatusEvent());
         }
+    }
+
+    private void updateWidget() {
+        WidgetUpdater.WidgetState widgetState = new WidgetUpdater.WidgetState(currentPlayable,
+                PlaybackServiceInterface.isPlaying ? PlayerStatus.PLAYING : PlayerStatus.PAUSED,
+                (int) player.getContentPosition(), (int) player.getDuration(),
+                player.getPlaybackParameters().speed);
+        Schedulers.io().scheduleDirect(() -> WidgetUpdater.updateWidget(this, widgetState));
     }
 
     private void saveCurrentPosition() {

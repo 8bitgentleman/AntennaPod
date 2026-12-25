@@ -101,6 +101,11 @@ public class PlayerWidget extends AppWidgetProvider {
         return prefs.getBoolean(KEY_ENABLED, false);
     }
 
+    static boolean isButtonEnabled(SharedPreferences prefs, String key, int appWidgetId) {
+        boolean enabledByDefault = KEY_WIDGET_REWIND.equals(key) || KEY_WIDGET_FAST_FORWARD.equals(key);
+        return prefs.getBoolean(key + appWidgetId, enabledByDefault);
+    }
+
     private void setEnabled(Context context, boolean enabled) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit().putBoolean(KEY_ENABLED, enabled).apply();

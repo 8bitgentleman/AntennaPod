@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="widget_margin">0dp</dimen>
-    <dimen name="widget_inner_radius">4dp</dimen>
-    <dimen name="widget_cover_large">72dp</dimen>
+    <dimen name="widget_padding">16dp</dimen>
+    <dimen name="widget_cover">48dp</dimen>
+    <dimen name="widget_cover_large">56dp</dimen>
+    <dimen name="widget_cover_radius">10dp</dimen>
+    <dimen name="widget_button_size">48dp</dimen>
+    <dimen name="widget_icon_size">20dp</dimen>
 </resources>
