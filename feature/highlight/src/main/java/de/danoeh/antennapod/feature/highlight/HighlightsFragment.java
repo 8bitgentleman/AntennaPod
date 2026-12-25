@@ -1,6 +1,7 @@
 package de.danoeh.antennapod.feature.highlight;
 
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -10,6 +11,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.work.WorkManager;
 
 import com.bumptech.glide.Glide;
 
@@ -19,6 +21,7 @@ import de.danoeh.antennapod.feature.highlight.databinding.ItemHighlightEpisodeHe
 import de.danoeh.antennapod.feature.highlight.databinding.ItemHighlightPodcastHeaderBinding;
 import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.storage.database.DBReader;
+import de.danoeh.antennapod.ui.common.NavigationToolbarActivity;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -55,17 +58,16 @@ public class HighlightsFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewBinding.toolbar.setTitle(R.string.highlights_label);
-        viewBinding.toolbar.setNavigationOnClickListener(v -> {
-            if (getParentFragmentManager().getBackStackEntryCount() > 0) {
-                getParentFragmentManager().popBackStack();
-            }
-        });
+        ((NavigationToolbarActivity) requireActivity()).setupToolbarToggle(viewBinding.toolbar,
+                getParentFragmentManager().getBackStackEntryCount() != 0);
 
         adapter = new GroupedHighlightsAdapter();
         viewBinding.recyclerViewHighlights.setLayoutManager(new LinearLayoutManager(requireContext()));
         viewBinding.recyclerViewHighlights.setAdapter(adapter);
 
-        loadHighlights();
+        WorkManager.getInstance(requireContext())
+                .getWorkInfosForUniqueWorkLiveData(HighlightSyncWorker.WORK_NAME)
+                .observe(getViewLifecycleOwner(), workInfos -> loadHighlights());
     }
 
     @Override
@@ -75,11 +77,14 @@ public class HighlightsFragment extends Fragment {
     }
 
     private void loadHighlights() {
+        if (disposable != null) {
+            disposable.dispose();
+        }
         disposable = Maybe.fromCallable(DBReader::getPodcastHighlights)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(highlights -> adapter.setItems(buildGroupedList(highlights)),
-                        throwable -> {});
+                        throwable -> Log.e(TAG, "Loading highlights failed", throwable));
     }
 
     private List<Object> buildGroupedList(List<PodcastHighlight> highlights) {
@@ -118,7 +123,7 @@ public class HighlightsFragment extends Fragment {
                 items.add(new EpisodeHeader(episodeEntry.getKey()));
                 List<PodcastHighlight> episodeHighlights = episodeEntry.getValue();
                 Collections.sort(episodeHighlights,
-                        (a, b) -> Integer.compare(a.getPositionSec(), b.getPositionSec()));
+                        (a, b) -> Integer.compare(a.getDisplayPositionSec(), b.getDisplayPositionSec()));
                 items.addAll(episodeHighlights);
             }
         }
@@ -163,8 +168,12 @@ public class HighlightsFragment extends Fragment {
         @Override
         public int getItemViewType(int position) {
             Object item = items.get(position);
-            if (item instanceof PodcastHeader) return TYPE_PODCAST;
-            if (item instanceof EpisodeHeader) return TYPE_EPISODE;
+            if (item instanceof PodcastHeader) {
+                return TYPE_PODCAST;
+            }
+            if (item instanceof EpisodeHeader) {
+                return TYPE_EPISODE;
+            }
             return TYPE_HIGHLIGHT;
         }
 
@@ -243,12 +252,12 @@ public class HighlightsFragment extends Fragment {
 
             void bind(PodcastHighlight highlight) {
                 binding.txtvHighlightText.setText(highlight.getText());
-                binding.txtvTimestamp.setText(formatPosition(highlight.getPositionSec()));
-                if (highlight.getSyncedReadwise() == PodcastHighlight.SYNC_PENDING) {
-                    binding.txtvSyncStatus.setText(R.string.highlight_pending_label);
-                    binding.txtvSyncStatus.setVisibility(View.VISIBLE);
-                } else if (highlight.getSyncedReadwise() == PodcastHighlight.SYNC_ERROR) {
+                binding.txtvTimestamp.setText(formatPosition(highlight.getDisplayPositionSec()));
+                if (hasSyncStatus(highlight, PodcastHighlight.SYNC_ERROR)) {
                     binding.txtvSyncStatus.setText(R.string.highlight_sync_error_label);
+                    binding.txtvSyncStatus.setVisibility(View.VISIBLE);
+                } else if (hasSyncStatus(highlight, PodcastHighlight.SYNC_PENDING)) {
+                    binding.txtvSyncStatus.setText(R.string.highlight_pending_label);
                     binding.txtvSyncStatus.setVisibility(View.VISIBLE);
                 } else {
                     binding.txtvSyncStatus.setVisibility(View.GONE);
@@ -261,6 +270,10 @@ public class HighlightsFragment extends Fragment {
                 });
             }
         }
+    }
+
+    private static boolean hasSyncStatus(PodcastHighlight highlight, int status) {
+        return highlight.getSyncedReadwise() == status || highlight.getSyncedRoam() == status;
     }
 
     private String formatPosition(int totalSec) {

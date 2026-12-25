@@ -5,10 +5,13 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -17,8 +20,6 @@ import androidx.annotation.Nullable;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 
 import de.danoeh.antennapod.feature.highlight.databinding.FragmentHighlightEditBottomSheetBinding;
-import de.danoeh.antennapod.model.feed.FeedItem;
-import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.playback.service.PlaybackServiceStarter;
 import de.danoeh.antennapod.storage.database.DBReader;
@@ -27,12 +28,12 @@ import de.danoeh.antennapod.storage.database.DBWriter;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.functions.Action;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
 public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
@@ -42,7 +43,6 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
     private FragmentHighlightEditBottomSheetBinding viewBinding;
     private PodcastHighlight highlight;
     private Runnable onDismissedCallback;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private Disposable loadDisposable;
 
     public static HighlightEditBottomSheet newInstance(long highlightId) {
@@ -77,9 +77,11 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
                 .subscribe(h -> {
                     highlight = h;
                     populateFields();
-                }, throwable -> {});
+                }, throwable -> Log.e(TAG, "Loading highlight failed", throwable));
 
-        viewBinding.butSave.setOnClickListener(v -> saveChanges());
+        viewBinding.butSave.setOnClickListener(v -> saveChanges(false, false));
+        viewBinding.butSendReadwise.setOnClickListener(v -> saveChanges(true, false));
+        viewBinding.butSendRoam.setOnClickListener(v -> saveChanges(false, true));
         viewBinding.butDelete.setOnClickListener(v -> deleteHighlight());
         viewBinding.butShare.setOnClickListener(v -> shareText());
         viewBinding.butCopy.setOnClickListener(v -> copyToClipboard());
@@ -95,71 +97,88 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
             viewBinding.edittxtNote.setText(highlight.getNote());
         }
         String date = DateFormat.getDateInstance().format(new Date(highlight.getCapturedAt()));
-        String timestamp = formatPosition(highlight.getPositionSec());
+        String timestamp = formatPosition(highlight.getDisplayPositionSec());
         viewBinding.txtvHighlightMeta.setText(
                 highlight.getPodcastName() + " — " + highlight.getEpisodeTitle()
                 + "\n" + timestamp + " · " + date);
+        setupSendButton(viewBinding.butSendReadwise, highlight.getSyncedReadwise(),
+                ReadwisePreferences.hasApiToken(), R.string.highlight_send_readwise_label,
+                R.string.highlight_resend_readwise_label);
+        setupSendButton(viewBinding.butSendRoam, highlight.getSyncedRoam(),
+                RoamPreferences.isConfigured(), R.string.highlight_send_roam_label,
+                R.string.highlight_resend_roam_label);
     }
 
-    private void saveChanges() {
+    private void setupSendButton(Button button, int syncStatus, boolean configured, int label, int resendLabel) {
+        boolean failed = syncStatus == PodcastHighlight.SYNC_ERROR;
+        boolean canSend = failed || syncStatus == PodcastHighlight.SYNC_NOT_REQUESTED;
+        button.setText(failed ? resendLabel : label);
+        button.setVisibility(configured && canSend ? View.VISIBLE : View.GONE);
+    }
+
+    private void saveChanges(boolean sendToReadwise, boolean sendToRoam) {
         if (highlight == null) {
             return;
         }
-        String text = viewBinding.edittxtText.getText() != null
-                ? viewBinding.edittxtText.getText().toString() : "";
-        String note = viewBinding.edittxtNote.getText() != null
-                ? viewBinding.edittxtNote.getText().toString() : "";
-
-        executor.execute(() -> {
-            DBWriter.updatePodcastHighlightTextAndNote(highlight.getId(), text, note);
-            highlight.setText(text);
-            highlight.setNote(note);
-            highlight.setSyncedReadwise(PodcastHighlight.SYNC_PENDING);
-
-            String token = ReadwisePreferences.getApiToken();
-            if (token != null && !token.isEmpty()) {
-                ReadwiseSyncService syncService = new ReadwiseSyncService(token);
-                syncService.syncHighlight(highlight, new ReadwiseSyncService.Callback() {
-                    @Override
-                    public void onSuccess() {
-                        DBWriter.updatePodcastHighlightSyncStatus(
-                                highlight.getId(), PodcastHighlight.SYNC_SYNCED);
-                        showToastOnMain(R.string.highlight_synced_toast);
-                    }
-
-                    @Override
-                    public void onError(int httpCode, String message, int retryAfterSec) {
-                        DBWriter.updatePodcastHighlightSyncStatus(
-                                highlight.getId(), PodcastHighlight.SYNC_ERROR);
-                        showToastOnMain(R.string.capture_error_toast);
-                    }
-
-                    @Override
-                    public void onNetworkError(Exception e) {
-                        DBWriter.updatePodcastHighlightSyncStatus(
-                                highlight.getId(), PodcastHighlight.SYNC_ERROR);
-                        showToastOnMain(R.string.capture_network_error_toast);
-                    }
-                });
-            } else {
-                showToastOnMain(R.string.highlight_saved_toast);
+        String text = getTrimmedText(viewBinding.edittxtText);
+        String note = getTrimmedText(viewBinding.edittxtNote);
+        if (text.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.highlight_text_empty_toast, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String previousNote = highlight.getNote() != null ? highlight.getNote() : "";
+        boolean changed = !text.equals(highlight.getText()) || !note.equals(previousNote);
+        boolean roamOutdated = changed && highlight.getSyncedRoam() == PodcastHighlight.SYNC_SYNCED;
+        long id = highlight.getId();
+        Context appContext = requireContext().getApplicationContext();
+        writeAndDismiss(() -> {
+            if (changed) {
+                DBWriter.updatePodcastHighlightTextAndNote(id, text, note).get();
             }
-        });
-        dismiss();
+            if (sendToReadwise) {
+                DBWriter.updatePodcastHighlightSyncStatus(id, PodcastHighlight.SYNC_PENDING).get();
+            }
+            if (sendToRoam) {
+                DBWriter.updatePodcastHighlightRoamSyncStatus(id, PodcastHighlight.SYNC_PENDING).get();
+            }
+            HighlightSyncWorker.enqueue(appContext);
+        }, roamOutdated ? R.string.highlight_saved_roam_unchanged_toast : R.string.highlight_saved_toast);
     }
 
     private void deleteHighlight() {
         if (highlight == null) {
             return;
         }
-        DBWriter.deletePodcastHighlight(highlight.getId());
-        Toast.makeText(requireContext(), R.string.highlight_deleted_toast, Toast.LENGTH_SHORT).show();
-        dismiss();
+        long id = highlight.getId();
+        writeAndDismiss(() -> DBWriter.deletePodcastHighlight(id).get(), R.string.highlight_deleted_toast);
+    }
+
+    private void writeAndDismiss(Action write, int successMessage) {
+        viewBinding.butSave.setEnabled(false);
+        viewBinding.butSendReadwise.setEnabled(false);
+        viewBinding.butSendRoam.setEnabled(false);
+        viewBinding.butDelete.setEnabled(false);
+        Context appContext = requireContext().getApplicationContext();
+        Completable.fromAction(write)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(() -> {
+                    Toast.makeText(appContext, successMessage, Toast.LENGTH_LONG).show();
+                    if (isAdded()) {
+                        dismissAllowingStateLoss();
+                    }
+                }, throwable -> {
+                    Log.e(TAG, "Storing highlight failed", throwable);
+                    Toast.makeText(appContext, R.string.highlight_save_failed_toast, Toast.LENGTH_LONG).show();
+                });
+    }
+
+    private static String getTrimmedText(EditText editText) {
+        return editText.getText() != null ? editText.getText().toString().trim() : "";
     }
 
     private void shareText() {
-        String text = viewBinding.edittxtText.getText() != null
-                ? viewBinding.edittxtText.getText().toString() : "";
+        String text = getTrimmedText(viewBinding.edittxtText);
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
         intent.putExtra(Intent.EXTRA_TEXT, text);
@@ -167,8 +186,7 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
     }
 
     private void copyToClipboard() {
-        String text = viewBinding.edittxtText.getText() != null
-                ? viewBinding.edittxtText.getText().toString() : "";
+        String text = getTrimmedText(viewBinding.edittxtText);
         ClipboardManager clipboard = (ClipboardManager) requireContext()
                 .getSystemService(Context.CLIPBOARD_SERVICE);
         clipboard.setPrimaryClip(ClipData.newPlainText("highlight", text));
@@ -180,27 +198,21 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
             return;
         }
         long feedItemId = highlight.getFeedItemId();
-        int positionMs = highlight.getPositionSec() * 1000;
+        int positionMs = highlight.getPlaybackPositionSec() * 1000;
         loadDisposable = Maybe.fromCallable(() -> DBReader.getFeedItem(feedItemId))
+                .filter(feedItem -> feedItem.getMedia() != null)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(feedItem -> {
-                    FeedMedia media = feedItem.getMedia();
-                    if (media == null) {
-                        return;
-                    }
-                    new PlaybackServiceStarter(requireContext(), media)
+                    new PlaybackServiceStarter(requireContext(), feedItem.getMedia())
                             .withStartPosition(positionMs)
                             .start();
                     dismiss();
-                }, throwable -> {});
+                }, throwable -> showEpisodeMissing(), this::showEpisodeMissing);
     }
 
-    private void showToastOnMain(int resId) {
-        if (getActivity() != null) {
-            getActivity().runOnUiThread(() ->
-                    Toast.makeText(requireContext(), resId, Toast.LENGTH_SHORT).show());
-        }
+    private void showEpisodeMissing() {
+        Toast.makeText(requireContext(), R.string.highlight_episode_missing_toast, Toast.LENGTH_LONG).show();
     }
 
     private String formatPosition(int totalSec) {
@@ -235,7 +247,6 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
         if (loadDisposable != null) {
             loadDisposable.dispose();
         }
-        executor.shutdown();
         viewBinding = null;
     }
 }

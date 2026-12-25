@@ -54,6 +54,22 @@
         android:text="@string/highlight_save_label" />
 
     <Button
+        android:id="@+id/butSendReadwise"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/butSendRoam"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:visibility="gone" />
+
+    <Button
         android:id="@+id/butPlayFromHere"
         style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="match_parent"

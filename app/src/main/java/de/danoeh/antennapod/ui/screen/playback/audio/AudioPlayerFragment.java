@@ -18,6 +18,7 @@ import androidx.annotation.Nullable;
 import androidx.cardview.widget.CardView;
 import androidx.fragment.app.Fragment;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
+import androidx.media3.common.MediaItem;
 import androidx.media3.session.MediaController;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
@@ -517,17 +518,25 @@ public class AudioPlayerFragment extends Fragment implements
     }
 
     private void showCaptureSheet() {
-        final @Nullable FeedItem feedItem = currentMedia != null ? currentMedia.getItem() : null;
+        final FeedMedia media = currentMedia;
+        final @Nullable FeedItem feedItem = media != null ? media.getItem() : null;
         if (feedItem == null) {
             return;
         }
         final Context captureContext = getContext();
         PlaybackController.bindToMedia3Service(getContext(), controller -> {
-            int livePosition = (int) controller.getCurrentPosition();
-            controller.pause();
-            CaptureBottomSheet sheet = CaptureBottomSheet.newInstance(feedItem, livePosition);
-            sheet.setDismissListener(() ->
-                    PlaybackController.bindToMedia3Service(captureContext, MediaController::play));
+            if (!isAdded() || getParentFragmentManager().isStateSaved()
+                    || getActivity().getSupportFragmentManager().findFragmentByTag(CaptureBottomSheet.TAG) != null) {
+                return;
+            }
+            MediaItem mediaItem = controller.getCurrentMediaItem();
+            boolean isCurrent = mediaItem != null && mediaItem.mediaId.equals(String.valueOf(media.getId()));
+            int position = isCurrent ? (int) controller.getCurrentPosition() : media.getPosition();
+            boolean wasPlaying = isCurrent && controller.getPlayWhenReady();
+            if (wasPlaying) {
+                controller.pause();
+            }
+            CaptureBottomSheet sheet = CaptureBottomSheet.newInstance(feedItem, position, wasPlaying);
             sheet.setOpenIntegrationsListener(() -> openIntegrationsSettings(captureContext));
             sheet.show(getActivity().getSupportFragmentManager(), CaptureBottomSheet.TAG);
         });

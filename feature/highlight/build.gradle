@@ -16,10 +16,12 @@ dependencies {
     implementation project(':model')
     implementation project(':storage:database')
     implementation project(':storage:preferences')
-    implementation project(':parser:transcript')
     implementation project(':playback:base')
     implementation project(':playback:service')
+    implementation project(':ui:common')
+    implementation project(':ui:i18n')
     implementation project(':ui:notifications')
+    implementation project(':ui:transcript')
     implementation project(':feature:sherpa-onnx')
 
     annotationProcessor libs.androidx.annotation
@@ -28,6 +30,7 @@ dependencies {
     implementation libs.androidx.lifecycle.viewmodel
     implementation libs.androidx.lifecycle.livedata
     implementation libs.androidx.media3.session
+    implementation libs.androidx.preference
     implementation libs.androidx.work.runtime
     implementation libs.okhttp
     implementation libs.rxandroid
@@ -35,4 +38,8 @@ dependencies {
     implementation libs.google.material
     implementation libs.guava
     implementation libs.glide
+
+    testImplementation libs.androidx.test.core
+    testImplementation libs.junit
+    testImplementation libs.robolectric
 }

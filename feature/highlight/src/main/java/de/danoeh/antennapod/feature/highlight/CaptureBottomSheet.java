@@ -5,15 +5,14 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.SeekBar;
 import android.widget.Toast;
-import com.google.android.material.snackbar.Snackbar;
 
 import com.bumptech.glide.Glide;
 
@@ -22,30 +21,32 @@ import java.util.Locale;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.media3.session.MediaController;
 
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 
 import de.danoeh.antennapod.feature.highlight.databinding.FragmentCaptureBottomSheetBinding;
 import de.danoeh.antennapod.model.feed.FeedItem;
-import de.danoeh.antennapod.feature.highlight.RoamPreferences;
+import de.danoeh.antennapod.playback.service.PlaybackController;
 
 public class CaptureBottomSheet extends BottomSheetDialogFragment {
     public static final String TAG = "CaptureBottomSheet";
     private static final String ARG_FEED_ITEM_ID = "feed_item_id";
     private static final String ARG_POSITION_MS = "position_ms";
+    private static final String ARG_RESUME_PLAYBACK = "resume_playback";
 
     private FragmentCaptureBottomSheetBinding viewBinding;
     private HighlightCaptureViewModel viewModel;
     private FeedItem feedItem;
     private int positionMs;
-    private Runnable dismissListener;
     private Runnable openIntegrationsListener;
 
-    public static CaptureBottomSheet newInstance(FeedItem feedItem, int positionMs) {
-        CaptureBottomSheet sheet = new CaptureBottomSheet();
+    public static CaptureBottomSheet newInstance(FeedItem feedItem, int positionMs, boolean resumePlayback) {
         Bundle args = new Bundle();
         args.putLong(ARG_FEED_ITEM_ID, feedItem.getId());
         args.putInt(ARG_POSITION_MS, positionMs);
+        args.putBoolean(ARG_RESUME_PLAYBACK, resumePlayback);
+        CaptureBottomSheet sheet = new CaptureBottomSheet();
         sheet.setArguments(args);
         return sheet;
     }
@@ -71,136 +72,78 @@ public class CaptureBottomSheet extends BottomSheetDialogFragment {
         viewModel = new ViewModelProvider(this).get(HighlightCaptureViewModel.class);
 
         long feedItemId = getArguments() != null ? getArguments().getLong(ARG_FEED_ITEM_ID, -1) : -1;
-        io.reactivex.rxjava3.core.Maybe.fromCallable(() -> de.danoeh.antennapod.storage.database.DBReader.getFeedItem(feedItemId))
-                .subscribeOn(io.reactivex.rxjava3.schedulers.Schedulers.io())
-                .observeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread())
-                .subscribe(item -> {
-                    feedItem = item;
-                    viewModel.init(feedItem, positionMs);
-                    updateEpisodeInfo();
-                }, throwable -> {});
+        viewModel.init(feedItemId, positionMs);
+        viewModel.getFeedItem().observe(getViewLifecycleOwner(), item -> {
+            feedItem = item;
+            updateEpisodeInfo();
+        });
 
         setupLookbackSlider();
 
         viewBinding.butTranscribe.setOnClickListener(v -> viewModel.startTranscription());
         viewBinding.butCancelPreStep.setOnClickListener(v -> dismiss());
-        viewBinding.butCancelTranscription.setOnClickListener(v -> {
-            viewModel.cancelTranscription();
-            dismiss();
-        });
-        boolean hasReadwise = ReadwisePreferences.hasApiToken();
-        boolean hasRoam = RoamPreferences.isConfigured();
-        viewBinding.butSaveReadwise.setVisibility(hasReadwise ? View.VISIBLE : View.GONE);
-        viewBinding.butSaveRoam.setVisibility(hasRoam ? View.VISIBLE : View.GONE);
-        viewBinding.butSetupIntegrations.setVisibility(!hasReadwise && !hasRoam ? View.VISIBLE : View.GONE);
-
+        viewBinding.butCancelTranscription.setOnClickListener(v -> dismiss());
         viewBinding.butSetupIntegrations.setOnClickListener(v -> {
             if (openIntegrationsListener != null) {
                 openIntegrationsListener.run();
             }
         });
 
-        viewBinding.butSaveReadwise.setOnClickListener(v -> {
-            if (!ReadwisePreferences.hasApiToken()) {
-                showTokenMissingDialog();
-                return;
-            }
-            String text = viewBinding.edittxtTranscript.getText() != null
-                    ? viewBinding.edittxtTranscript.getText().toString() : "";
-            String note = viewBinding.edittxtNote.getText() != null
-                    ? viewBinding.edittxtNote.getText().toString() : "";
-            viewModel.saveHighlight(text, note);
-        });
-        viewBinding.butSaveRoam.setOnClickListener(v -> {
-            if (!RoamPreferences.isConfigured()) {
-                showRoamNotConfiguredDialog();
-                return;
-            }
-            String text = viewBinding.edittxtTranscript.getText() != null
-                    ? viewBinding.edittxtTranscript.getText().toString() : "";
-            String note = viewBinding.edittxtNote.getText() != null
-                    ? viewBinding.edittxtNote.getText().toString() : "";
-            viewModel.saveToRoam(text, note);
-        });
-        viewBinding.butShare.setOnClickListener(v -> {
-            String text = viewBinding.edittxtTranscript.getText() != null
-                    ? viewBinding.edittxtTranscript.getText().toString() : "";
-            shareText(text);
-        });
-        viewBinding.butCopy.setOnClickListener(v -> {
-            String text = viewBinding.edittxtTranscript.getText() != null
-                    ? viewBinding.edittxtTranscript.getText().toString() : "";
-            copyToClipboard(text);
-        });
+        viewBinding.butSaveLocally.setOnClickListener(v -> save(false, false));
+        viewBinding.butSaveReadwise.setOnClickListener(v -> save(true, false));
+        viewBinding.butSaveRoam.setOnClickListener(v -> save(false, true));
+        viewBinding.butShare.setOnClickListener(v -> shareText(getTranscriptText()));
+        viewBinding.butCopy.setOnClickListener(v -> copyToClipboard(getTranscriptText()));
         viewBinding.butCancelEditing.setOnClickListener(v -> dismiss());
 
         viewModel.getState().observe(getViewLifecycleOwner(), this::onStateChanged);
         viewModel.getTranscript().observe(getViewLifecycleOwner(), transcript -> {
-            viewBinding.edittxtTranscript.setText(transcript);
-        });
-        viewModel.getSaved().observe(getViewLifecycleOwner(), success -> {
-            if (Boolean.TRUE.equals(success)) {
-                Toast.makeText(requireContext(), R.string.capture_saved_toast, Toast.LENGTH_SHORT).show();
-                dismiss();
+            if (transcript != null) {
+                viewBinding.edittxtTranscript.setText(transcript);
+                viewModel.onTranscriptShown();
             }
         });
-        viewModel.getSyncErrorCode().observe(getViewLifecycleOwner(), code -> {
-            if (code == null) {
-                return;
-            }
-            if (code == 401) {
-                ReadwisePreferences.setApiToken(null);
-                new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                        .setMessage(R.string.readwise_token_invalid_dialog)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .setNeutralButton(R.string.readwise_get_token_button, (d, w) ->
-                                startActivity(new Intent(Intent.ACTION_VIEW,
-                                        Uri.parse("https://readwise.io/access_token"))))
-                        .show();
-            } else if (code == 429) {
-                Integer retryAfter = viewModel.getRetryAfterSec().getValue();
-                String msg = retryAfter != null && retryAfter > 0
-                        ? getString(R.string.readwise_rate_limited_toast, retryAfter)
-                        : getString(R.string.capture_error_toast);
-                Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show();
-            } else {
-                Toast.makeText(requireContext(), R.string.capture_error_toast, Toast.LENGTH_SHORT).show();
-            }
-        });
-        viewModel.getError().observe(getViewLifecycleOwner(), error -> {
-            if (error != null) {
-                Toast.makeText(requireContext(), R.string.capture_network_error_toast, Toast.LENGTH_LONG).show();
-            }
-        });
-        viewModel.getIsStreaming().observe(getViewLifecycleOwner(), isStreaming -> {
-            if (Boolean.TRUE.equals(isStreaming)) {
-                Snackbar.make(viewBinding.getRoot(), R.string.capture_streaming_warning, Snackbar.LENGTH_LONG).show();
-            }
-        });
-        viewModel.getModelNotDownloaded().observe(getViewLifecycleOwner(), notDownloaded -> {
-            if (Boolean.TRUE.equals(notDownloaded)) {
-                Snackbar.make(viewBinding.getRoot(), R.string.whisper_model_not_downloaded, Snackbar.LENGTH_LONG).show();
-            }
-        });
-        viewModel.getRoamSaved().observe(getViewLifecycleOwner(), success -> {
-            if (Boolean.TRUE.equals(success)) {
-                Toast.makeText(requireContext(), R.string.capture_saved_roam_toast, Toast.LENGTH_SHORT).show();
-                dismiss();
-            }
-        });
-        viewModel.getRoamSyncErrorCode().observe(getViewLifecycleOwner(), code -> {
-            if (code == null) {
-                return;
-            }
-            if (code == 401 || code == 403) {
-                new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                        .setMessage(R.string.roam_token_invalid_dialog)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show();
-            } else {
-                Toast.makeText(requireContext(), R.string.capture_error_roam_toast, Toast.LENGTH_SHORT).show();
-            }
-        });
+        viewModel.getProblem().observe(getViewLifecycleOwner(), problem ->
+                viewBinding.textInputTranscript.setHelperText(getString(problem)));
+        viewModel.getSaveResult().observe(getViewLifecycleOwner(), this::onSaveResult);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        boolean hasReadwise = ReadwisePreferences.hasApiToken();
+        boolean hasRoam = RoamPreferences.isConfigured();
+        viewBinding.butSaveReadwise.setVisibility(hasReadwise ? View.VISIBLE : View.GONE);
+        viewBinding.butSaveRoam.setVisibility(hasRoam ? View.VISIBLE : View.GONE);
+        viewBinding.butSetupIntegrations.setVisibility(!hasReadwise && !hasRoam ? View.VISIBLE : View.GONE);
+    }
+
+    private void save(boolean sendToReadwise, boolean sendToRoam) {
+        String text = getTranscriptText();
+        if (text.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.highlight_text_empty_toast, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Editable note = viewBinding.edittxtNote.getText();
+        viewModel.save(text, note != null ? note.toString().trim() : "", sendToReadwise, sendToRoam);
+    }
+
+    private String getTranscriptText() {
+        Editable text = viewBinding.edittxtTranscript.getText();
+        return text != null ? text.toString().trim() : "";
+    }
+
+    private void onSaveResult(HighlightCaptureViewModel.SaveResult result) {
+        boolean saving = result == HighlightCaptureViewModel.SaveResult.SAVING;
+        viewBinding.butSaveLocally.setEnabled(!saving);
+        viewBinding.butSaveReadwise.setEnabled(!saving);
+        viewBinding.butSaveRoam.setEnabled(!saving);
+        if (result == HighlightCaptureViewModel.SaveResult.SAVED) {
+            Toast.makeText(requireContext(), R.string.highlight_saved_toast, Toast.LENGTH_SHORT).show();
+            dismiss();
+        } else if (result == HighlightCaptureViewModel.SaveResult.FAILED) {
+            Toast.makeText(requireContext(), R.string.highlight_save_failed_toast, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void setupLookbackSlider() {
@@ -217,10 +160,12 @@ public class CaptureBottomSheet extends BottomSheetDialogFragment {
             }
 
             @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
 
             @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
         });
     }
 
@@ -235,16 +180,20 @@ public class CaptureBottomSheet extends BottomSheetDialogFragment {
         String podcastName = feedItem.getFeed() != null ? feedItem.getFeed().getTitle() : "";
         String episodeTitle = feedItem.getTitle() != null ? feedItem.getTitle() : "";
         viewBinding.txtvEpisodeInfo.setText(podcastName + " — " + episodeTitle);
-        String imageUrl = feedItem.getImageUrl();
+        onStateChanged(viewModel.getState().getValue());
+        String imageUrl = feedItem.getImageLocation();
         if (imageUrl != null) {
             Glide.with(this).load(imageUrl).into(viewBinding.imgvEpisodeArtwork);
         }
     }
 
     private void onStateChanged(HighlightCaptureViewModel.State state) {
-        viewBinding.layoutPreStep.setVisibility(state == HighlightCaptureViewModel.State.PRE_STEP ? View.VISIBLE : View.GONE);
-        viewBinding.layoutTranscribing.setVisibility(state == HighlightCaptureViewModel.State.TRANSCRIBING ? View.VISIBLE : View.GONE);
-        viewBinding.layoutEditing.setVisibility(state == HighlightCaptureViewModel.State.EDITING ? View.VISIBLE : View.GONE);
+        viewBinding.layoutPreStep.setVisibility(
+                state == HighlightCaptureViewModel.State.PRE_STEP ? View.VISIBLE : View.GONE);
+        viewBinding.layoutTranscribing.setVisibility(
+                state == HighlightCaptureViewModel.State.TRANSCRIBING ? View.VISIBLE : View.GONE);
+        viewBinding.layoutEditing.setVisibility(
+                state == HighlightCaptureViewModel.State.EDITING ? View.VISIBLE : View.GONE);
         if (state == HighlightCaptureViewModel.State.EDITING && feedItem != null) {
             String episodeTitle = feedItem.getTitle() != null ? feedItem.getTitle() : "";
             viewBinding.txtvEpisodeInfo.setText(
@@ -258,23 +207,6 @@ public class CaptureBottomSheet extends BottomSheetDialogFragment {
         int m = (totalSec % 3600) / 60;
         int s = totalSec % 60;
         return String.format(Locale.getDefault(), "%02d:%02d:%02d", h, m, s);
-    }
-
-    private void showRoamNotConfiguredDialog() {
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                .setMessage(R.string.roam_not_configured_message)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
-    }
-
-    private void showTokenMissingDialog() {
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                .setMessage(R.string.readwise_token_missing_message)
-                .setPositiveButton(android.R.string.ok, null)
-                .setNeutralButton(R.string.readwise_get_token_button, (d, w) ->
-                        startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://readwise.io/access_token"))))
-                .show();
     }
 
     private void shareText(String text) {
@@ -291,10 +223,6 @@ public class CaptureBottomSheet extends BottomSheetDialogFragment {
         Toast.makeText(requireContext(), R.string.capture_copied_toast, Toast.LENGTH_SHORT).show();
     }
 
-    public void setDismissListener(Runnable listener) {
-        this.dismissListener = listener;
-    }
-
     public void setOpenIntegrationsListener(Runnable listener) {
         this.openIntegrationsListener = listener;
     }
@@ -302,8 +230,9 @@ public class CaptureBottomSheet extends BottomSheetDialogFragment {
     @Override
     public void onDismiss(@NonNull DialogInterface dialog) {
         super.onDismiss(dialog);
-        if (dismissListener != null) {
-            dismissListener.run();
+        if (getArguments() != null && getArguments().getBoolean(ARG_RESUME_PLAYBACK)) {
+            PlaybackController.bindToMedia3Service(
+                    requireContext().getApplicationContext(), MediaController::play);
         }
     }
 

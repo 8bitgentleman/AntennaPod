@@ -1090,4 +1090,22 @@
     <string name="pref_whisper_delete_model_title">Delete model</string>
     <string name="pref_whisper_delete_model_sum">Free storage used by the downloaded model</string>
     <string name="highlights_screen_label">Highlights</string>
+
+    <!-- Podcast highlights -->
+    <string name="capture_save_locally_label">Save on this device</string>
+    <string name="capture_model_missing_message">No transcription model is installed. Download one in Settings → Transcription, or type the highlight yourself.</string>
+    <string name="capture_failed_message">The audio could not be transcribed. You can type the highlight yourself.</string>
+    <string name="capture_no_speech_message">No speech was recognized.</string>
+    <string name="highlight_text_empty_toast">The highlight is empty</string>
+    <string name="highlight_save_failed_toast">The highlight could not be saved</string>
+    <string name="highlight_saved_roam_unchanged_toast">Saved. Roam keeps the earlier version.</string>
+    <string name="highlight_send_readwise_label">Send to Readwise</string>
+    <string name="highlight_resend_readwise_label">Send to Readwise again</string>
+    <string name="highlight_send_roam_label">Send to Roam</string>
+    <string name="highlight_resend_roam_label">Send to Roam again</string>
+    <string name="highlight_episode_missing_toast">This episode is no longer available</string>
+    <string name="roam_result_unknown_toast">The connection to Roam was lost, so the highlight may not have arrived. Check your graph before sending it again.</string>
+    <string name="readwise_validation_failed_toast">Readwise could not be reached</string>
+    <string name="whisper_model_ready_toast">Transcription model is ready</string>
+    <string name="whisper_model_download_failed_toast">The transcription model could not be downloaded</string>
 </resources>

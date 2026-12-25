@@ -112,6 +112,7 @@
         android:visibility="gone">
 
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/textInputTranscript"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
@@ -141,8 +142,16 @@
         </com.google.android.material.textfield.TextInputLayout>
 
         <Button
-            android:id="@+id/butSaveReadwise"
+            android:id="@+id/butSaveLocally"
             style="@style/Widget.Material3.Button"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="@string/capture_save_locally_label" />
+
+        <Button
+            android:id="@+id/butSaveReadwise"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"

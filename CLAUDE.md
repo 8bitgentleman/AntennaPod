@@ -1,5 +1,7 @@
 # AntennaPod — Claude Notes
 
+This is a personal fork. The rules in `AGENTS.md` about only accepting triaged upstream issues do not apply to features added here; its code style rules do.
+
 ## Environment
 
 Requires **JDK 21** via SDKMAN. To activate it in a shell before running Gradle:
@@ -76,13 +78,15 @@ Snipd-like capture: tap a button while listening → transcribe last N seconds o
 **Capture flow**
 1. Long-press play button in `AudioPlayerFragment` → `showCaptureSheet()` opens `CaptureBottomSheet`
 2. User adjusts lookback window and taps Transcribe
-3. `HighlightCaptureViewModel` calls `AudioCaptureHelper` to decode the audio segment from the episode file to a WAV
-4. `WhisperTranscriptionService` runs the WAV through Sherpa-ONNX / Moonshine v2 (model lives in app storage, downloaded on first use via `ModelDownloadManager`)
-5. Transcript is shown in the edit sheet (`HighlightEditBottomSheet`); user saves → `DBWriter.addPodcastHighlight()`
+3. `HighlightCaptureViewModel` calls `AudioCaptureHelper` to decode the audio segment from the episode file into an in-memory `AudioClip`. A publisher transcript is used instead when it covers the passage
+4. `WhisperTranscriptionService` splits the clip at quiet points and runs it through Sherpa-ONNX / Moonshine v1 (model lives in app storage, downloaded on first use via `ModelDownloadManager`)
+5. Transcript is shown in the capture sheet; saving stores it with `DBWriter.savePodcastHighlight()`, marks the requested services as pending and enqueues `HighlightSyncWorker`
 
 **Sync flow**
-- **Readwise**: `ReadwiseSyncService` POSTs to Readwise API v3. Sync is also scheduled as a background `WorkManager` job via `ReadwiseSyncWorker` (retries on failure).
-- **Roam**: `RoamSyncService` POSTs to the Roam Local API. Sync is fire-and-forget from the ViewModel (no worker needed — requires Roam to be running locally).
+`HighlightSyncWorker` (unique work, needs network) sends every pending highlight through `HighlightSyncer`. It runs after saving, after changing a token and on app start.
+- **Readwise** (API v2, https://readwise.io/api_deets): creates with a unique `highlight_url` and stores the returned id; edits use PATCH on that id. Requests are safe to repeat, so failures are retried.
+- **Roam** (cloud Append API, https://roamdocs.fyi): can only append, so edits never reach Roam. Appending twice creates a duplicate, so a request with an unknown result is marked as error and only sent again when the user asks.
+- Per-service status is in `PodcastHighlight`: not requested, pending, synced or error.
 
 **Browse**
 `HighlightsFragment` — accessible from the nav drawer. Shows highlights grouped by podcast/episode. Tap any highlight to re-open `HighlightEditBottomSheet` for edits or re-sync.
@@ -90,15 +94,19 @@ Snipd-like capture: tap a button while listening → transcribe last N seconds o
 **Config classes**
 | Class | Stores |
 |---|---|
-| `WhisperPreferences` | Lookback duration, model path |
+| `WhisperPreferences` | Lookback duration, model (default shared preferences, written by the settings screen) |
 | `ReadwisePreferences` | Readwise API token |
-| `RoamPreferences` | Roam API port, graph name |
+| `RoamPreferences` | Roam graph name, append token, pages already initialized per graph |
 
 **DB**
-`PodcastHighlight` model → `podcast_highlights` table in `PodDBAdapter`. `DBUpgrader` handles migration. Read via `DBReader.getPodcastHighlights()`.
+`PodcastHighlight` model → `PodcastHighlights` table. Fork tables and columns are created in `ForkDatabaseUpgrader`, never in `DBUpgrader` or the `CREATE_TABLE` statements of `PodDBAdapter`.
+
+**Versions**
+- Database: `PodDBAdapter.VERSION` is `UPSTREAM_VERSION * 100 + FORK_REVISION`. When merging upstream, only update `UPSTREAM_VERSION`. When changing the fork schema, add an idempotent step to `ensureForkSchema()` and increase `FORK_REVISION`.
+- App: `versionCode` only has to increase. `UPSTREAM_VERSION_CODE` in `app/build.gradle` must be set to upstream's version code when merging, because `PreferenceUpgrader` uses it.
 
 **Transcription engine**
-`:feature:sherpa-onnx` is a thin Gradle module that pulls in the `sherpa-onnx-android` AAR. `WhisperTranscriptionService` is the only consumer. Model files (4 × `.onnx`) are downloaded at runtime, not bundled.
+`:feature:sherpa-onnx` is a thin Gradle module around `feature/sherpa-onnx/libs/sherpa-onnx.aar`. That file is not in git, so a fresh clone does not build without it. `WhisperTranscriptionService` is the only consumer. Model files (4 × `.onnx`) are downloaded at runtime, not bundled.
 
 ---
 

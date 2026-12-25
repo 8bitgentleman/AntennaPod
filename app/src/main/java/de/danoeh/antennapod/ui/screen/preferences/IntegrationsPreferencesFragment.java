@@ -7,12 +7,19 @@ import android.widget.Toast;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import de.danoeh.antennapod.R;
+import de.danoeh.antennapod.feature.highlight.HighlightSyncWorker;
 import de.danoeh.antennapod.feature.highlight.ReadwisePreferences;
 import de.danoeh.antennapod.feature.highlight.ReadwiseSyncService;
 import de.danoeh.antennapod.feature.highlight.RoamPreferences;
+import de.danoeh.antennapod.feature.highlight.SyncResult;
 import de.danoeh.antennapod.ui.preferences.screen.AnimatedPreferenceFragment;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 
 public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment {
+    private Disposable validationDisposable;
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -56,8 +63,10 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.pref_readwise_token_title)
                 .setView(editText)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        ReadwisePreferences.setApiToken(editText.getText().toString().trim()))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    ReadwisePreferences.setApiToken(editText.getText().toString().trim());
+                    HighlightSyncWorker.enqueue(requireContext());
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
@@ -72,8 +81,10 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.pref_roam_graph_title)
                 .setView(editText)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        RoamPreferences.setGraphName(editText.getText().toString().trim()))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    RoamPreferences.setGraphName(editText.getText().toString().trim());
+                    HighlightSyncWorker.enqueue(requireContext());
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
@@ -88,8 +99,10 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.pref_roam_token_title)
                 .setView(editText)
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        RoamPreferences.setApiToken(editText.getText().toString().trim()))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    RoamPreferences.setApiToken(editText.getText().toString().trim());
+                    HighlightSyncWorker.enqueue(requireContext());
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
@@ -101,24 +114,25 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
             return;
         }
         ReadwiseSyncService service = new ReadwiseSyncService(token);
-        new Thread(() -> service.validateToken(new ReadwiseSyncService.TokenValidationCallback() {
-            @Override
-            public void onValid() {
-                requireActivity().runOnUiThread(() ->
-                        Toast.makeText(getContext(), R.string.readwise_token_valid_toast, Toast.LENGTH_SHORT).show());
-            }
+        validationDisposable = Single.fromCallable(service::validateToken)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(result -> {
+                    int message = R.string.readwise_validation_failed_toast;
+                    if (result == SyncResult.SUCCESS) {
+                        message = R.string.readwise_token_valid_toast;
+                    } else if (result == SyncResult.ACCESS_DENIED) {
+                        message = R.string.readwise_token_invalid_toast;
+                    }
+                    Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                });
+    }
 
-            @Override
-            public void onInvalid() {
-                requireActivity().runOnUiThread(() ->
-                        Toast.makeText(getContext(), R.string.readwise_token_invalid_toast, Toast.LENGTH_SHORT).show());
-            }
-
-            @Override
-            public void onNetworkError(Exception e) {
-                requireActivity().runOnUiThread(() ->
-                        Toast.makeText(getContext(), R.string.readwise_token_invalid_toast, Toast.LENGTH_SHORT).show());
-            }
-        })).start();
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (validationDisposable != null) {
+            validationDisposable.dispose();
+        }
     }
 }

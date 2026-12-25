@@ -3,10 +3,11 @@ package de.danoeh.antennapod.feature.highlight;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import androidx.preference.PreferenceManager;
+
 public abstract class WhisperPreferences {
-    private static final String PREF_NAME = "whisper_transcription";
-    private static final String PREF_MODEL = "de.danoeh.antennapod.feature.highlight.whisper_model";
-    private static final String PREF_LOOKBACK_SEC = "de.danoeh.antennapod.feature.highlight.lookback_sec";
+    static final String PREF_MODEL = "pref_whisper_model";
+    static final String PREF_LOOKBACK_SEC = "pref_whisper_lookback";
 
     public static final String MODEL_TINY = "tiny";
     public static final String MODEL_BASE = "base";
@@ -18,7 +19,7 @@ public abstract class WhisperPreferences {
     private static SharedPreferences prefs;
 
     public static void init(Context context) {
-        prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        prefs = PreferenceManager.getDefaultSharedPreferences(context);
         ModelDownloadManager.deleteLegacyModels(context);
     }
 
@@ -26,15 +27,8 @@ public abstract class WhisperPreferences {
         return prefs.getString(PREF_MODEL, MODEL_BASE);
     }
 
-    public static void setWhisperModel(String model) {
-        prefs.edit().putString(PREF_MODEL, model).apply();
-    }
-
     public static int getLookbackSec() {
-        return prefs.getInt(PREF_LOOKBACK_SEC, DEFAULT_LOOKBACK_SEC);
-    }
-
-    public static void setLookbackSec(int seconds) {
-        prefs.edit().putInt(PREF_LOOKBACK_SEC, seconds).apply();
+        int lookbackSec = prefs.getInt(PREF_LOOKBACK_SEC, DEFAULT_LOOKBACK_SEC);
+        return Math.max(MIN_LOOKBACK_SEC, Math.min(MAX_LOOKBACK_SEC, lookbackSec));
     }
 }
