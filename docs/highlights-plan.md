@@ -5,7 +5,7 @@ What is left to build for podcast highlights in this fork, in order. Update the 
 | # | Step | Status | Needs the phone or the Mac |
 |---|---|---|---|
 | 1 | Full backup and restore, including app settings | Done | Quick check on the phone |
-| 2 | One-tap capture with automatic sync | In progress | Sound, notification button and battery |
+| 2 | One-tap capture with automatic sync | Done, phone check open | Sound, notification button and battery |
 | 3 | Restore the speech library with a download script | Waiting for access to Hugging Face | No |
 | 4 | Roam sign-in and graph picker | Planned | One real sign-in |
 | 5 | Send edits and deletions to Roam | Planned, needs 4 | No |

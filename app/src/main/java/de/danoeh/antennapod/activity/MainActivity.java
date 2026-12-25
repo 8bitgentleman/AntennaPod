@@ -44,6 +44,7 @@ import de.danoeh.antennapod.event.FeedUpdateRunningEvent;
 import de.danoeh.antennapod.event.MessageEvent;
 import de.danoeh.antennapod.event.StreamingConfirmationEvent;
 import de.danoeh.antennapod.feature.highlight.HighlightSyncWorker;
+import de.danoeh.antennapod.feature.highlight.HighlightTranscriptionWorker;
 import de.danoeh.antennapod.model.download.DownloadStatus;
 import de.danoeh.antennapod.net.download.service.feed.FeedUpdateManagerImpl;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadServiceInterface;
@@ -218,6 +219,7 @@ public class MainActivity extends CastEnabledActivity implements NavigationToolb
 
         FeedUpdateManager.getInstance().restartUpdateAlarm(this, false);
         SynchronizationQueue.getInstance().syncIfNotSyncedRecently();
+        HighlightTranscriptionWorker.enqueueIfIdle(this);
         HighlightSyncWorker.enqueueIfIdle(this);
         AutomaticDatabaseExportWorker.enqueueIfNeeded(this, false);
         DatabaseMaintenanceWorker.enqueueIfNeeded(this);

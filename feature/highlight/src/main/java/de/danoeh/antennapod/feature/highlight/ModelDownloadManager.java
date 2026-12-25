@@ -27,6 +27,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.ExecutionException;
 
 import de.danoeh.antennapod.ui.notifications.NotificationUtils;
 import okhttp3.OkHttpClient;
@@ -182,6 +183,10 @@ public class ModelDownloadManager {
                     throw new IOException("Unable to move " + partialDir);
                 }
                 showToast(R.string.whisper_model_ready_toast);
+                HighlightTranscriptionWorker.retryAfterModelDownload(getApplicationContext());
+                return Result.success();
+            } catch (ExecutionException | InterruptedException e) {
+                Log.e(TAG, "Retrying transcriptions failed", e);
                 return Result.success();
             } catch (IOException e) {
                 Log.e(TAG, "Model download failed", e);

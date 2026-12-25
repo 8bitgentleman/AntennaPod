@@ -5,6 +5,13 @@ public class PodcastHighlight {
     public static final int SYNC_SYNCED = 1;
     public static final int SYNC_ERROR = -1;
     public static final int SYNC_NOT_REQUESTED = 2;
+    public static final int TEXT_READY = 0;
+    public static final int TEXT_PENDING = 1;
+    public static final int TEXT_IN_PROGRESS = 2;
+    public static final int TEXT_FAILED = -1;
+    public static final int TEXT_NO_MODEL = -2;
+    public static final int TEXT_NOT_DOWNLOADED = -3;
+    public static final int TEXT_NO_SPEECH = -4;
     public static final int START_POSITION_UNKNOWN = -1;
     private static final int FALLBACK_LOOKBACK_SEC = 60;
 
@@ -20,6 +27,7 @@ public class PodcastHighlight {
     private final long capturedAt;
     private long readwiseId;
     private int startPositionSec = START_POSITION_UNKNOWN;
+    private int textStatus = TEXT_READY;
     private int syncedReadwise;
     private int syncedRoam;
 
@@ -113,6 +121,14 @@ public class PodcastHighlight {
 
     public void setReadwiseId(long readwiseId) {
         this.readwiseId = readwiseId;
+    }
+
+    public int getTextStatus() {
+        return textStatus;
+    }
+
+    public void setTextStatus(int textStatus) {
+        this.textStatus = textStatus;
     }
 
     public int getStartPositionSec() {

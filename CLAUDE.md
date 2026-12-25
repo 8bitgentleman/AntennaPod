@@ -75,12 +75,19 @@ New feature modules need `apply from: "../../playFlavor.gradle"` in their `build
 
 Snipd-like capture: tap a button while listening → transcribe last N seconds on-device → edit → save to local DB and sync to Readwise/Roam.
 
-**Capture flow**
-1. Long-press play button in `AudioPlayerFragment` → `showCaptureSheet()` opens `CaptureBottomSheet`
-2. User adjusts lookback window and taps Transcribe
-3. `HighlightCaptureViewModel` calls `AudioCaptureHelper` to decode the audio segment from the episode file into an in-memory `AudioClip`. A publisher transcript is used instead when it covers the passage
-4. `WhisperTranscriptionService` splits the clip at quiet points and runs it through Sherpa-ONNX / Moonshine v1 (model lives in app storage, downloaded on first use via `ModelDownloadManager`)
-5. Transcript is shown in the capture sheet; saving stores it with `DBWriter.savePodcastHighlight()`, marks the requested services as pending and enqueues `HighlightSyncWorker`
+**One-tap capture** (player toolbar button, notification button)
+1. The button posts `HighlightRequestEvent`. The notification button goes through a session command in `Media3PlaybackService`, which cannot depend on this module. Playback continues
+2. `QuickCapture` stores the highlight at once without text (`TEXT_PENDING`), requests every configured sync service and plays a sound
+3. `HighlightTranscriptionWorker` fills in the text through `HighlightTranscriber`, then enqueues `HighlightSyncWorker`. Text typed by the user in the meantime is kept
+4. If no text can be made, the reason is in `PodcastHighlight.getTextStatus()`. The highlight stays in the list and can be retried or typed. `HighlightSyncer` skips highlights without text
+
+**Capture and edit** (player menu, long-press on play)
+1. `showCaptureSheet()` in `AudioPlayerFragment` pauses playback and opens `CaptureBottomSheet`
+2. The user adjusts the lookback window and taps Transcribe
+3. Saving stores the highlight with `DBWriter.savePodcastHighlight()`, marks the requested services as pending and enqueues `HighlightSyncWorker`
+
+**Transcription** (`HighlightTranscriber`)
+A publisher transcript is used when it covers the passage. Otherwise `AudioCaptureHelper` decodes the segment from the downloaded episode into an in-memory `AudioClip`, and `WhisperTranscriptionService` splits it at quiet points and runs it through Sherpa-ONNX / Moonshine v1 (model in app storage, downloaded via `ModelDownloadManager`).
 
 **Sync flow**
 `HighlightSyncWorker` (unique work, needs network) sends every pending highlight through `HighlightSyncer`. It runs after saving, after changing a token and on app start.

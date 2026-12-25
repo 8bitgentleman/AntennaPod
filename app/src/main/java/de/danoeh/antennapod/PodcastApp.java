@@ -5,6 +5,7 @@ import android.util.Log;
 
 import com.google.android.material.color.DynamicColors;
 
+import de.danoeh.antennapod.feature.highlight.QuickCapture;
 import de.danoeh.antennapod.feature.highlight.ReadwisePreferences;
 import de.danoeh.antennapod.feature.highlight.RoamPreferences;
 import de.danoeh.antennapod.feature.highlight.WhisperPreferences;
@@ -38,5 +39,6 @@ public class PodcastApp extends Application {
         DynamicColors.applyToActivitiesIfAvailable(this);
         ClientConfigurator.initialize(this);
         PreferenceUpgrader.checkUpgrades(this);
+        QuickCapture.init(this);
     }
 }

@@ -80,6 +80,7 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
                 }, throwable -> Log.e(TAG, "Loading highlight failed", throwable));
 
         viewBinding.butSave.setOnClickListener(v -> saveChanges(false, false));
+        viewBinding.butRetry.setOnClickListener(v -> retryTranscription());
         viewBinding.butSendReadwise.setOnClickListener(v -> saveChanges(true, false));
         viewBinding.butSendRoam.setOnClickListener(v -> saveChanges(false, true));
         viewBinding.butDelete.setOnClickListener(v -> deleteHighlight());
@@ -101,12 +102,32 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
         viewBinding.txtvHighlightMeta.setText(
                 highlight.getPodcastName() + " — " + highlight.getEpisodeTitle()
                 + "\n" + timestamp + " · " + date);
+        setupTextStatus();
         setupSendButton(viewBinding.butSendReadwise, highlight.getSyncedReadwise(),
                 ReadwisePreferences.hasApiToken(), R.string.highlight_send_readwise_label,
                 R.string.highlight_resend_readwise_label);
         setupSendButton(viewBinding.butSendRoam, highlight.getSyncedRoam(),
                 RoamPreferences.isConfigured(), R.string.highlight_send_roam_label,
                 R.string.highlight_resend_roam_label);
+    }
+
+    private void setupTextStatus() {
+        int status = highlight.getTextStatus();
+        boolean pending = status == PodcastHighlight.TEXT_PENDING || status == PodcastHighlight.TEXT_IN_PROGRESS;
+        if (pending) {
+            viewBinding.textInputText.setHelperText(getString(R.string.highlight_text_pending_label));
+        } else if (status != PodcastHighlight.TEXT_READY) {
+            viewBinding.textInputText.setHelperText(getString(HighlightTranscriber.getMessage(status)));
+            viewBinding.butRetry.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void retryTranscription() {
+        long id = highlight.getId();
+        int status = highlight.getTextStatus();
+        Context appContext = requireContext().getApplicationContext();
+        writeAndDismiss(() -> HighlightTranscriptionWorker.retry(appContext, id, status),
+                R.string.highlight_text_pending_label);
     }
 
     private void setupSendButton(Button button, int syncStatus, boolean configured, int label, int resendLabel) {
@@ -155,6 +176,7 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
 
     private void writeAndDismiss(Action write, int successMessage) {
         viewBinding.butSave.setEnabled(false);
+        viewBinding.butRetry.setEnabled(false);
         viewBinding.butSendReadwise.setEnabled(false);
         viewBinding.butSendRoam.setEnabled(false);
         viewBinding.butDelete.setEnabled(false);

@@ -80,7 +80,7 @@ public class SpeechProcessingTest {
         transcript.addSegment(new TranscriptSegment(10000, 30000, "long", null));
         transcript.addSegment(new TranscriptSegment(30000, 40000, "inside", null));
         transcript.addSegment(new TranscriptSegment(50000, 60000, "after", null));
-        assertEquals("long inside", HighlightCaptureViewModel.extractFromTranscript(transcript, 50000, 30));
+        assertEquals("long inside", HighlightTranscriber.extractFromTranscript(transcript, 50000, 30));
     }
 
     private static ByteBuffer pcm(int... samples) {

@@ -59,6 +59,7 @@ import de.danoeh.antennapod.event.FeedItemEvent;
 import de.danoeh.antennapod.event.PlayerErrorEvent;
 import de.danoeh.antennapod.event.PlayerStatusEvent;
 import de.danoeh.antennapod.event.playback.BufferUpdateEvent;
+import de.danoeh.antennapod.event.playback.HighlightRequestEvent;
 import de.danoeh.antennapod.event.playback.PlaybackPositionEvent;
 import de.danoeh.antennapod.event.playback.PlaybackServiceEvent;
 import de.danoeh.antennapod.event.playback.SleepTimerUpdatedEvent;
@@ -511,10 +512,31 @@ public class AudioPlayerFragment extends Fragment implements
                     getActivity().getSupportFragmentManager(), TranscriptDialogFragment.TAG);
             return true;
         } else if (itemId == R.id.capture_item) {
+            captureHighlight();
+            return true;
+        } else if (itemId == R.id.capture_and_edit_item) {
             showCaptureSheet();
             return true;
         }
         return false;
+    }
+
+    private void captureHighlight() {
+        final FeedMedia media = currentMedia;
+        if (media == null) {
+            return;
+        }
+        PlaybackController.bindToMedia3Service(getContext(), controller -> EventBus.getDefault().post(
+                new HighlightRequestEvent(media.getId(), getPosition(controller, media))));
+    }
+
+    private static int getPosition(MediaController controller, FeedMedia media) {
+        return isCurrent(controller, media) ? (int) controller.getCurrentPosition() : media.getPosition();
+    }
+
+    private static boolean isCurrent(MediaController controller, FeedMedia media) {
+        MediaItem mediaItem = controller.getCurrentMediaItem();
+        return mediaItem != null && mediaItem.mediaId.equals(String.valueOf(media.getId()));
     }
 
     private void showCaptureSheet() {
@@ -529,10 +551,8 @@ public class AudioPlayerFragment extends Fragment implements
                     || getActivity().getSupportFragmentManager().findFragmentByTag(CaptureBottomSheet.TAG) != null) {
                 return;
             }
-            MediaItem mediaItem = controller.getCurrentMediaItem();
-            boolean isCurrent = mediaItem != null && mediaItem.mediaId.equals(String.valueOf(media.getId()));
-            int position = isCurrent ? (int) controller.getCurrentPosition() : media.getPosition();
-            boolean wasPlaying = isCurrent && controller.getPlayWhenReady();
+            int position = getPosition(controller, media);
+            boolean wasPlaying = isCurrent(controller, media) && controller.getPlayWhenReady();
             if (wasPlaying) {
                 controller.pause();
             }

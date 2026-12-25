@@ -25,6 +25,9 @@ class HighlightSyncer {
         boolean readwiseReachable = readwise != null;
         boolean roamReachable = roam != null;
         for (PodcastHighlight highlight : DBReader.getPodcastHighlights()) {
+            if (highlight.getTextStatus() != PodcastHighlight.TEXT_READY) {
+                continue;
+            }
             if (readwiseReachable && highlight.getSyncedReadwise() == PodcastHighlight.SYNC_PENDING) {
                 readwiseReachable = syncToReadwise(highlight);
             }

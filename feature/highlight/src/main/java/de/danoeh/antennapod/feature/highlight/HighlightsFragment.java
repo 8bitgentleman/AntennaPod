@@ -68,6 +68,9 @@ public class HighlightsFragment extends Fragment {
         WorkManager.getInstance(requireContext())
                 .getWorkInfosForUniqueWorkLiveData(HighlightSyncWorker.WORK_NAME)
                 .observe(getViewLifecycleOwner(), workInfos -> loadHighlights());
+        WorkManager.getInstance(requireContext())
+                .getWorkInfosForUniqueWorkLiveData(HighlightTranscriptionWorker.WORK_NAME)
+                .observe(getViewLifecycleOwner(), workInfos -> loadHighlights());
     }
 
     @Override
@@ -251,9 +254,11 @@ public class HighlightsFragment extends Fragment {
             }
 
             void bind(PodcastHighlight highlight) {
-                binding.txtvHighlightText.setText(highlight.getText());
+                binding.txtvHighlightText.setText(getText(highlight));
                 binding.txtvTimestamp.setText(formatPosition(highlight.getDisplayPositionSec()));
-                if (hasSyncStatus(highlight, PodcastHighlight.SYNC_ERROR)) {
+                if (highlight.getTextStatus() != PodcastHighlight.TEXT_READY) {
+                    binding.txtvSyncStatus.setVisibility(View.GONE);
+                } else if (hasSyncStatus(highlight, PodcastHighlight.SYNC_ERROR)) {
                     binding.txtvSyncStatus.setText(R.string.highlight_sync_error_label);
                     binding.txtvSyncStatus.setVisibility(View.VISIBLE);
                 } else if (hasSyncStatus(highlight, PodcastHighlight.SYNC_PENDING)) {
@@ -269,6 +274,18 @@ public class HighlightsFragment extends Fragment {
                     sheet.show(getChildFragmentManager(), HighlightEditBottomSheet.TAG);
                 });
             }
+        }
+    }
+
+    private String getText(PodcastHighlight highlight) {
+        switch (highlight.getTextStatus()) {
+            case PodcastHighlight.TEXT_READY:
+                return highlight.getText();
+            case PodcastHighlight.TEXT_PENDING:
+            case PodcastHighlight.TEXT_IN_PROGRESS:
+                return getString(R.string.highlight_text_pending_label);
+            default:
+                return getString(R.string.highlight_text_missing_label);
         }
     }
 

@@ -3,6 +3,12 @@
       xmlns:custom="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/capture_item"
+        android:icon="@drawable/ic_highlight"
+        android:title="@string/capture_highlight_label"
+        custom:showAsAction="always">
+    </item>
+    <item
         android:id="@+id/add_to_favorites_item"
         android:icon="@drawable/ic_star_border"
         android:title="@string/add_to_favorite_label"
@@ -73,8 +79,8 @@
     </item>
 
     <item
-        android:id="@+id/capture_item"
-        android:title="@string/capture_highlight_label"
+        android:id="@+id/capture_and_edit_item"
+        android:title="@string/capture_and_edit_label"
         custom:showAsAction="never">
     </item>
 

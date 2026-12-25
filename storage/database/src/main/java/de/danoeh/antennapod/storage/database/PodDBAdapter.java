@@ -138,6 +138,7 @@ public class PodDBAdapter {
     public static final String KEY_HIGHLIGHT_IMAGE_URL = "cover_image_url";
     public static final String KEY_HIGHLIGHT_TEXT = "text";
     public static final String KEY_HIGHLIGHT_NOTE = "note";
+    public static final String KEY_TEXT_STATUS = "text_status";
     public static final String KEY_POSITION_SEC = "position_sec";
     public static final String KEY_START_POSITION_SEC = "start_position_sec";
     public static final String KEY_READWISE_ID = "readwise_id";
@@ -1583,6 +1584,7 @@ public class PodDBAdapter {
         values.put(KEY_HIGHLIGHT_IMAGE_URL, highlight.getCoverImageUrl());
         values.put(KEY_HIGHLIGHT_TEXT, highlight.getText());
         values.put(KEY_HIGHLIGHT_NOTE, highlight.getNote());
+        values.put(KEY_TEXT_STATUS, highlight.getTextStatus());
         values.put(KEY_POSITION_SEC, highlight.getPositionSec());
         values.put(KEY_START_POSITION_SEC, highlight.getStartPositionSec());
         values.put(KEY_CAPTURED_AT, highlight.getCapturedAt());
@@ -1634,10 +1636,26 @@ public class PodDBAdapter {
     public void updatePodcastHighlightTextAndNote(long id, String text, String note) {
         db.execSQL("UPDATE " + TABLE_NAME_PODCAST_HIGHLIGHTS
                 + " SET " + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_HIGHLIGHT_NOTE + "=?, "
+                + KEY_TEXT_STATUS + "=" + PodcastHighlight.TEXT_READY + ", "
                 + KEY_SYNCED_READWISE + "=CASE WHEN " + KEY_SYNCED_READWISE + "="
                 + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + PodcastHighlight.SYNC_NOT_REQUESTED
                 + " ELSE " + PodcastHighlight.SYNC_PENDING + " END"
                 + " WHERE " + KEY_ID + "=?", new Object[]{text, note, id});
+    }
+
+    public void updatePodcastHighlightTextStatus(long id, int oldStatus, int newStatus) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_TEXT_STATUS, newStatus);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=? AND " + KEY_TEXT_STATUS + "=?",
+                new String[]{String.valueOf(id), String.valueOf(oldStatus)});
+    }
+
+    public void setPodcastHighlightTranscription(long id, int textStatus, String text) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_TEXT_STATUS, textStatus);
+        values.put(KEY_HIGHLIGHT_TEXT, text);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=? AND " + KEY_TEXT_STATUS + "=?",
+                new String[]{String.valueOf(id), String.valueOf(PodcastHighlight.TEXT_IN_PROGRESS)});
     }
 
     public void deletePodcastHighlight(long id) {

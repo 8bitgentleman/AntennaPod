@@ -13,6 +13,7 @@ android {
 }
 
 dependencies {
+    implementation project(':event')
     implementation project(':model')
     implementation project(':storage:database')
     implementation project(':storage:preferences')
@@ -35,6 +36,7 @@ dependencies {
     implementation libs.okhttp
     implementation libs.rxandroid
     implementation libs.rxjava
+    implementation libs.eventbus
     implementation libs.google.material
     implementation libs.guava
     implementation libs.glide

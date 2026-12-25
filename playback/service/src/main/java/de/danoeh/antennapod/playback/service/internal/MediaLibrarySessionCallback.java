@@ -78,6 +78,8 @@ public class MediaLibrarySessionCallback implements MediaLibraryService.MediaLib
             = new SessionCommand("disable_sleep_timer", Bundle.EMPTY);
     public static final SessionCommand SESSION_COMMAND_EXTEND_SLEEP_TIMER
             = new SessionCommand("extend_sleep_timer", Bundle.EMPTY);
+    protected static final SessionCommand SESSION_COMMAND_HIGHLIGHT
+            = new SessionCommand("highlight", Bundle.EMPTY);
 
     private static final String EXTRA_VALUE = "value";
 
@@ -123,6 +125,7 @@ public class MediaLibrarySessionCallback implements MediaLibraryService.MediaLib
                 .add(SESSION_COMMAND_SET_SLEEP_TIMER)
                 .add(SESSION_COMMAND_DISABLE_SLEEP_TIMER)
                 .add(SESSION_COMMAND_EXTEND_SLEEP_TIMER)
+                .add(SESSION_COMMAND_HIGHLIGHT)
                 .build();
         Player.Commands.Builder playerCommands = new Player.Commands.Builder()
                 .addAllCommands();
@@ -196,6 +199,14 @@ public class MediaLibrarySessionCallback implements MediaLibraryService.MediaLib
                     .setSessionCommand(sleepCommand)
                     .setCustomIconResId(sleepIcon)
                     .setDisplayName(context.getString(R.string.sleep_timer_label))
+                    .build());
+        }
+
+        if (UserPreferences.showHighlightOnFullNotification()) {
+            buttons.add(new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setSessionCommand(SESSION_COMMAND_HIGHLIGHT)
+                    .setCustomIconResId(R.drawable.ic_notification_highlight)
+                    .setDisplayName(context.getString(R.string.capture_highlight_label))
                     .build());
         }
 

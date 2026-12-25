@@ -8,6 +8,7 @@ import androidx.preference.PreferenceManager;
 public abstract class WhisperPreferences {
     static final String PREF_MODEL = "pref_whisper_model";
     static final String PREF_LOOKBACK_SEC = "pref_whisper_lookback";
+    static final String PREF_CAPTURE_SOUND = "pref_highlight_capture_sound";
 
     public static final String MODEL_TINY = "tiny";
     public static final String MODEL_BASE = "base";
@@ -25,6 +26,10 @@ public abstract class WhisperPreferences {
 
     public static String getWhisperModel() {
         return prefs.getString(PREF_MODEL, MODEL_BASE);
+    }
+
+    public static boolean isCaptureSoundEnabled() {
+        return prefs.getBoolean(PREF_CAPTURE_SOUND, true);
     }
 
     public static int getLookbackSec() {

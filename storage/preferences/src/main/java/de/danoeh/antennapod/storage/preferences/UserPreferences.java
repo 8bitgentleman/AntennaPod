@@ -136,6 +136,7 @@ public abstract class UserPreferences {
     public static final int NOTIFICATION_BUTTON_NEXT_CHAPTER = 3;
     public static final int NOTIFICATION_BUTTON_PLAYBACK_SPEED = 4;
     public static final int NOTIFICATION_BUTTON_SLEEP_TIMER = 5;
+    public static final int NOTIFICATION_BUTTON_HIGHLIGHT = 6;
     public static final int EPISODE_CACHE_SIZE_UNLIMITED = -1;
     public static final String DEFAULT_PAGE_REMEMBER = "remember";
 
@@ -249,7 +250,7 @@ public abstract class UserPreferences {
     public static List<Integer> getFullNotificationButtons() {
         String[] buttons = TextUtils.split(
                 prefs.getString(PREF_FULL_NOTIFICATION_BUTTONS,
-                NOTIFICATION_BUTTON_SKIP + "," + NOTIFICATION_BUTTON_PLAYBACK_SPEED), ",");
+                NOTIFICATION_BUTTON_SKIP + "," + NOTIFICATION_BUTTON_HIGHLIGHT), ",");
 
         List<Integer> notificationButtons = new ArrayList<>();
         for (String button : buttons) {
@@ -285,6 +286,10 @@ public abstract class UserPreferences {
 
     public static boolean showSleepTimerOnFullNotification() {
         return showButtonOnFullNotification(NOTIFICATION_BUTTON_SLEEP_TIMER);
+    }
+
+    public static boolean showHighlightOnFullNotification() {
+        return showButtonOnFullNotification(NOTIFICATION_BUTTON_HIGHLIGHT);
     }
 
     public static FeedOrder getFeedOrder() {

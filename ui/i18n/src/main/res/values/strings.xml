@@ -1076,6 +1076,7 @@
     <string name="wearos_delete_from_watch" tools:ignore="UnusedResources">Delete from watch</string>
     <string name="wearos_on_watch" tools:ignore="UnusedResources">On watch</string>
     <string name="capture_highlight_label">Capture highlight</string>
+    <string name="capture_and_edit_label">Capture and edit highlight…</string>
     <string name="pref_screen_integrations_title">Integrations</string>
     <string name="pref_screen_integrations_sum">Readwise and other integrations</string>
     <string name="pref_screen_transcription_title">Transcription</string>
@@ -1102,6 +1103,12 @@
     <string name="capture_model_missing_message">No transcription model is installed. Download one in Settings → Transcription, or type the highlight yourself.</string>
     <string name="capture_failed_message">The audio could not be transcribed. You can type the highlight yourself.</string>
     <string name="capture_no_speech_message">No speech was recognized.</string>
+    <string name="capture_quick_saved_toast">Highlight saved</string>
+    <string name="pref_highlight_capture_sound_title">Sound when capturing</string>
+    <string name="pref_highlight_capture_sound_sum">Play a short sound when a highlight is saved</string>
+    <string name="highlight_text_pending_label">Turning speech into text…</string>
+    <string name="highlight_text_missing_label">No text yet. Tap to try again or type it yourself.</string>
+    <string name="highlight_retry_label">Try again</string>
     <string name="highlight_text_empty_toast">The highlight is empty</string>
     <string name="highlight_save_failed_toast">The highlight could not be saved</string>
     <string name="highlight_saved_roam_unchanged_toast">Saved. Roam keeps the earlier version.</string>
