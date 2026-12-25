@@ -9,10 +9,12 @@ What is left to build for podcast highlights in this fork, in order. Update the 
 | 3 | Restore the speech library with a download script | Done, `scripts/downloadSherpaOnnx.sh` | Speed and battery |
 | 4 | Roam sign-in and graph picker | Done, real sign-in open | One real sign-in |
 | 5 | Send edits and deletions to Roam | Edits done with step 4, deletions planned | No |
-| 6 | Highlight page, search and stars | Planned | Look and feel |
-| 7 | Passages that start and end at pauses | Planned | Listening check |
-| 8 | Compare speech models | Planned, needs 3 | Google's built-in model only runs on the phone |
-| 9 | Optional headphone button | Planned | Yes |
+| 6 | Highlight from a headphone button, vibrate on capture | Planned, small | Yes, with real headphones |
+| 7 | Change the start and end of a saved highlight | Planned | Look and feel |
+| 8 | Play only the highlight, then return to the old position | Planned | Listening check |
+| 9 | Search, stars and dots on the seek bar | Planned | Look and feel |
+| 10 | Passages that start and end at pauses | Planned | Listening check |
+| 11 | Compare speech models | In progress | Speed, battery and Google's built-in model |
 
 ## 1. Full backup
 
@@ -46,6 +48,26 @@ The sign-in is ported from Parity. Settings → Integrations → Roam account as
 - The sign-in uses the interface of Roam's own web app, which is not documented for other apps and can change.
 
 Open: deleting a highlight on the phone leaves it in Roam and Readwise.
+
+## 6 to 10. Lessons from Snipd
+
+Based on a hands-on review of Snipd 4.3.32 on the phone (one test snip, December 2026).
+
+- **Headphone button:** the forward and previous buttons already have a setting for their action. Add "Highlight" as a choice there.
+- **Vibration:** Snipd confirms with a short vibration. Add it next to the sound, for when the phone is muted.
+- **Start and end:** Snipd needs 7 taps to change both, with two "Done" buttons in the manual editor. Use one screen and one button: tap a word in the podcast's transcript, or move the times when there is none.
+- **Text after a change:** Snipd can leave a quote that is no longer inside the snip. Make the text again when the times change, but ask first if it was edited by hand.
+- **Playing a highlight:** Snipd plays only the snip and keeps the position in the episode. The "play from here" button currently moves the episode.
+- **Editing during playback:** Snipd pauses the episode and leaves it paused. Playback has to continue as before.
+- **Search:** Snipd did not find a word that was only spoken. Search the text and the note.
+- **Pauses:** Snipd picked 90 seconds by itself and ended at a change of speaker. End highlights at a pause instead of a fixed length.
+
+Not reviewed: snips from headphones or the notification, offline use, and finishing an export.
+
+## 11. Speech models
+
+Accuracy is compared off the phone, on one-minute clips of 16 real podcast episodes with human transcripts.
+The best one or two are then tried on the phone for speed, battery and heat, next to Google's built-in model.
 
 ## Handoff
 
