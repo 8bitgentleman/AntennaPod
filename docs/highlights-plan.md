@@ -14,7 +14,7 @@ What is left to build for podcast highlights in this fork, in order. Update the 
 | 8 | Play only the highlight, then return to the old position | Planned | Listening check |
 | 9 | Search, stars and dots on the seek bar | Planned | Look and feel |
 | 10 | Passages that start and end at pauses | Planned | Listening check |
-| 11 | Compare speech models | In progress | Speed, battery and Google's built-in model |
+| 11 | Switch the speech model | Accuracy compared, phone test open | Speed, battery and Google's built-in model |
 
 ## 1. Full backup
 
@@ -66,8 +66,28 @@ Not reviewed: snips from headphones or the notification, offline use, and finish
 
 ## 11. Speech models
 
-Accuracy is compared off the phone, on one-minute clips of 16 real podcast episodes with human transcripts.
-The best one or two are then tried on the phone for speed, battery and heat, next to Google's built-in model.
+Accuracy was compared off the phone in December 2026: 32 one-minute clips from 16 real podcast episodes (Rev16) with human transcripts, cut into pieces with the code of the app.
+
+| Model (int8) | Wrong, added or missed words per 100 | Download | Peak memory |
+|---|---|---|---|
+| Parakeet TDT 0.6B Ultra | 9.8 | 670 MB | 1.6 GB, 1.3 GB with 20 s pieces |
+| Parakeet TDT 0.6B v3 | 10.3 | 670 MB | 1.6 GB |
+| Parakeet TDT 0.6B v2 | 10.6 | 660 MB | 1.6 GB |
+| Parakeet Unified 0.6B | 11.3 | 660 MB | 1.5 GB |
+| Canary 180M Flash | 11.6 | 210 MB | 0.8 GB |
+| Moonshine Base, newer version | 14.7 | 140 MB | 0.5 GB |
+| Moonshine Base, in the app now | 15.0 | 290 MB | 0.8 GB |
+| Moonshine Tiny, in the app now | 16.1 | 125 MB | 0.5 GB |
+
+- Ultra, v3 and v2 are too close to rank. All three are clearly better than Moonshine.
+- Parakeet and Moonshine Base need about the same time. Canary needs more than three times as long.
+- Whisper Base, Whisper Small and Qwen3 0.6B were tested on half of the clips and were worse than Parakeet.
+- Moonshine Base skipped sentences in one clip and made up lyrics over music in another.
+- Pieces of up to 20 instead of 28 seconds brought the skipped sentences back. Moonshine Base went from 15.0 to 14.0, which can be chance. Parakeet stayed the same and needed less memory. 15 seconds was not better.
+
+Recommended: Parakeet Ultra with pieces of up to 20 seconds. Its license (CC BY 4.0) requires a credit.
+
+Open on the phone: speed, battery, heat, memory while playing, and Google's built-in model.
 
 ## Handoff
 
