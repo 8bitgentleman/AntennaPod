@@ -47,14 +47,7 @@ public class TranscriptionPreferencesFragment extends AnimatedPreferenceFragment
         ActivityManager.MemoryInfo memInfo = new ActivityManager.MemoryInfo();
         am.getMemoryInfo(memInfo);
         long totalGb = memInfo.totalMem / (1024L * 1024L * 1024L);
-        String recommendedModel;
-        if (totalGb < 3) {
-            recommendedModel = getString(R.string.whisper_model_tiny);
-        } else if (totalGb < 6) {
-            recommendedModel = getString(R.string.whisper_model_base);
-        } else {
-            recommendedModel = getString(R.string.whisper_model_base);
-        }
+        String recommendedModel = getString(totalGb < 3 ? R.string.whisper_model_tiny : R.string.whisper_model_base);
         ListPreference modelPref = findPreference("pref_whisper_model");
         if (modelPref != null) {
             modelPref.setSummary(getString(R.string.whisper_model_recommendation, recommendedModel));

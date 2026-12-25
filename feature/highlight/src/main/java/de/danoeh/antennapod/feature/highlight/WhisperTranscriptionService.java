@@ -63,8 +63,7 @@ public class WhisperTranscriptionService {
         try {
             stream.acceptWaveform(samples, clip.sampleRate);
             recognizer.decode(stream);
-            String text = recognizer.getResult(stream).getText();
-            return text == null ? "" : text;
+            return recognizer.getResult(stream).getText();
         } finally {
             stream.release();
         }

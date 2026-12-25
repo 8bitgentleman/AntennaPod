@@ -74,13 +74,7 @@ public class ModelDownloadManager {
 
     /** One-time migration: deletes the old whisper.cpp ggml model directory. */
     public static void deleteLegacyModels(Context context) {
-        File legacyDir = new File(context.getFilesDir(), "whisper_models");
-        if (legacyDir.isDirectory()) {
-            for (File f : legacyDir.listFiles()) {
-                f.delete();
-            }
-            legacyDir.delete();
-        }
+        deleteDirectory(new File(context.getFilesDir(), "whisper_models"));
     }
 
     private static String[] getModelFiles(String model) {
@@ -153,10 +147,16 @@ public class ModelDownloadManager {
         File[] files = dir.listFiles();
         if (files != null) {
             for (File f : files) {
-                f.delete();
+                deleteFile(f);
             }
         }
-        dir.delete();
+        deleteFile(dir);
+    }
+
+    private static void deleteFile(File file) {
+        if (!file.delete() && file.exists()) {
+            Log.w(TAG, "Deleting " + file + " failed");
+        }
     }
 
     public static class ModelDownloadWorker extends Worker {
