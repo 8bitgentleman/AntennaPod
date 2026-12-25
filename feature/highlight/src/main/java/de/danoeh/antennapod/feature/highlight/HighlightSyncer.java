@@ -15,15 +15,17 @@ class HighlightSyncer {
     private final RoamService roam;
     private final Set<Integer> failureMessages = new LinkedHashSet<>();
     private boolean retryNeeded = false;
+    private boolean readwiseReachable;
+    private boolean roamReachable;
 
     HighlightSyncer(@Nullable ReadwiseSyncService readwise, @Nullable RoamService roam) {
         this.readwise = readwise;
         this.roam = roam;
+        readwiseReachable = readwise != null;
+        roamReachable = roam != null;
     }
 
     void syncPending() throws ExecutionException, InterruptedException {
-        boolean readwiseReachable = readwise != null;
-        boolean roamReachable = roam != null;
         for (PodcastHighlight highlight : DBReader.getPodcastHighlights()) {
             if (highlight.getTextStatus() != PodcastHighlight.TEXT_READY) {
                 continue;
@@ -38,12 +40,73 @@ class HighlightSyncer {
         }
     }
 
+    void deleteRequested() throws ExecutionException, InterruptedException {
+        for (PodcastHighlight highlight : DBReader.getPodcastHighlightsToDelete()) {
+            boolean readwiseFinished = deleteFromReadwise(highlight);
+            boolean roamFinished = deleteFromRoam(highlight);
+            if (readwiseFinished && roamFinished) {
+                DBWriter.deletePodcastHighlight(highlight.getId()).get();
+            }
+        }
+    }
+
     boolean isRetryNeeded() {
         return retryNeeded;
     }
 
     Set<Integer> getFailureMessages() {
         return failureMessages;
+    }
+
+    private boolean deleteFromReadwise(PodcastHighlight highlight) throws ExecutionException, InterruptedException {
+        if (highlight.getSyncedReadwise() == PodcastHighlight.SYNC_NOT_REQUESTED) {
+            return true;
+        }
+        if (highlight.getReadwiseId() != 0) {
+            if (!readwiseReachable) {
+                return false;
+            }
+            SyncResult result = readwise.deleteHighlight(highlight);
+            readwiseReachable = handleDeletionResult(result, R.string.readwise_token_invalid_dialog,
+                    R.string.highlight_delete_readwise_failed_toast);
+            if (!readwiseReachable) {
+                return false;
+            }
+        }
+        DBWriter.updatePodcastHighlightSyncStatus(highlight.getId(), PodcastHighlight.SYNC_NOT_REQUESTED).get();
+        return true;
+    }
+
+    private boolean deleteFromRoam(PodcastHighlight highlight) throws ExecutionException, InterruptedException {
+        if (highlight.getSyncedRoam() == PodcastHighlight.SYNC_NOT_REQUESTED) {
+            return true;
+        }
+        if (highlight.getRoamBlock() != null) {
+            if (!roamReachable || !roam.canUpdate() || !roam.canSync(highlight)) {
+                return false;
+            }
+            SyncResult result = roam.deleteHighlight(highlight);
+            roamReachable = handleDeletionResult(result, R.string.roam_token_invalid_dialog,
+                    R.string.highlight_delete_roam_failed_toast);
+            if (!roamReachable) {
+                return false;
+            }
+        }
+        DBWriter.updatePodcastHighlightRoamSyncStatus(highlight.getId(), PodcastHighlight.SYNC_NOT_REQUESTED).get();
+        return true;
+    }
+
+    private boolean handleDeletionResult(SyncResult result, int accessDeniedMessage, int rejectedMessage) {
+        if (result == SyncResult.RETRY) {
+            retryNeeded = true;
+            return false;
+        } else if (result == SyncResult.ACCESS_DENIED) {
+            failureMessages.add(accessDeniedMessage);
+            return false;
+        } else if (result != SyncResult.SUCCESS) {
+            failureMessages.add(rejectedMessage);
+        }
+        return true;
     }
 
     private boolean syncToReadwise(PodcastHighlight highlight) throws ExecutionException, InterruptedException {

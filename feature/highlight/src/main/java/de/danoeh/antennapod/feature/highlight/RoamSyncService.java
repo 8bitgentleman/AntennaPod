@@ -93,6 +93,11 @@ public class RoamSyncService implements RoamService {
         }
     }
 
+    @Override
+    public SyncResult deleteHighlight(PodcastHighlight highlight) {
+        return SyncResult.ACCESS_DENIED;
+    }
+
     private SyncResult post(JSONObject body) {
         Request request = new Request.Builder()
                 .url(BASE_URL.newBuilder().addPathSegment(graphName).addPathSegment("append-blocks").build())

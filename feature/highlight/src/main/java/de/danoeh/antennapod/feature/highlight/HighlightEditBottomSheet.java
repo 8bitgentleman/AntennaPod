@@ -16,8 +16,10 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import de.danoeh.antennapod.feature.highlight.databinding.FragmentHighlightEditBottomSheetBinding;
 import de.danoeh.antennapod.model.feed.PodcastHighlight;
@@ -77,7 +79,7 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
         viewBinding.butChangePassage.setOnClickListener(v -> changePassage());
         viewBinding.butSendReadwise.setOnClickListener(v -> saveChanges(true, false));
         viewBinding.butSendRoam.setOnClickListener(v -> saveChanges(false, true));
-        viewBinding.butDelete.setOnClickListener(v -> deleteHighlight());
+        viewBinding.butDelete.setOnClickListener(v -> confirmDeletion());
         viewBinding.butShare.setOnClickListener(v -> shareText());
         viewBinding.butCopy.setOnClickListener(v -> copyToClipboard());
         viewBinding.butPlayFromHere.setOnClickListener(v -> playFromHere());
@@ -194,12 +196,53 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
         }, roamOutdated ? R.string.highlight_saved_roam_unchanged_toast : R.string.highlight_saved_toast);
     }
 
-    private void deleteHighlight() {
+    private void confirmDeletion() {
         if (highlight == null) {
             return;
         }
+        boolean readwise = canDeleteFromReadwise(highlight);
+        boolean roam = canDeleteFromRoam(highlight);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.highlight_delete_title)
+                .setNegativeButton(R.string.cancel_label, null)
+                .setPositiveButton(R.string.highlight_delete_label, (dialog, which) -> {
+                    boolean deleteCopies = (readwise || roam)
+                            && ((AlertDialog) dialog).getListView().isItemChecked(0);
+                    deleteHighlight(deleteCopies && readwise, deleteCopies && roam);
+                });
+        if (readwise || roam) {
+            int label = readwise && roam ? R.string.highlight_delete_both_label
+                    : readwise ? R.string.highlight_delete_readwise_label : R.string.highlight_delete_roam_label;
+            builder.setMultiChoiceItems(new String[]{getString(label)}, null, null);
+        }
+        builder.show();
+    }
+
+    static boolean canDeleteFromReadwise(PodcastHighlight highlight) {
+        int status = highlight.getSyncedReadwise();
+        return ReadwisePreferences.hasApiToken() && status != PodcastHighlight.SYNC_NOT_REQUESTED
+                && (highlight.getReadwiseId() != 0 || status == PodcastHighlight.SYNC_PENDING);
+    }
+
+    static boolean canDeleteFromRoam(PodcastHighlight highlight) {
+        int status = highlight.getSyncedRoam();
+        boolean blockPending = highlight.getRoamBlock() == null && status == PodcastHighlight.SYNC_PENDING;
+        return RoamPreferences.isConfigured() && RoamPreferences.canEdit()
+                && status != PodcastHighlight.SYNC_NOT_REQUESTED
+                && (blockPending || RoamPreferences.canUpdate(highlight.getRoamBlock()));
+    }
+
+    private void deleteHighlight(boolean fromReadwise, boolean fromRoam) {
         long id = highlight.getId();
-        writeAndDismiss(() -> DBWriter.deletePodcastHighlight(id).get(), R.string.highlight_deleted_toast);
+        Context appContext = requireContext().getApplicationContext();
+        writeAndDismiss(() -> {
+            if (fromReadwise || fromRoam) {
+                DBWriter.requestPodcastHighlightDeletion(id, fromReadwise, fromRoam).get();
+                HighlightSyncWorker.enqueue(appContext);
+            } else {
+                DBWriter.deletePodcastHighlight(id).get();
+            }
+        }, R.string.highlight_deleted_toast);
     }
 
     private void writeAndDismiss(Action write, int successMessage) {

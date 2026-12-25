@@ -25,6 +25,7 @@ import okhttp3.OkHttpClient;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
@@ -43,6 +44,7 @@ public class HighlightSyncerTest {
         PodDBAdapter.init(context);
         PodDBAdapter.deleteDatabase();
         RoamPreferences.init(context);
+        ReadwisePreferences.init(context);
     }
 
     @After
@@ -75,6 +77,121 @@ public class HighlightSyncerTest {
         JSONObject sent = new JSONObject(server.bodies.get(1));
         assertEquals("edited", sent.getString("text"));
         assertEquals("new note", sent.getString("note"));
+        assertEquals(40, sent.getInt("location"));
+    }
+
+    @Test
+    public void testNewPassageUpdatesReadwiseLocation() throws Exception {
+        long id = storeSynced(1337);
+        DBWriter.updatePodcastHighlightPassage(id, 35, 90, "longer").get();
+        server.respond(200, "{}");
+        sync(server.client(), null);
+        assertStatus(id, SYNCED, NONE);
+        assertEquals(35, new JSONObject(server.bodies.get(0)).getInt("location"));
+    }
+
+    @Test
+    public void testRequestedDeletionReachesReadwise() throws Exception {
+        long id = storeSynced(1337);
+        long keptId = storeSynced(42);
+        sync(server.client(), null);
+        assertTrue(server.requests.isEmpty());
+        DBWriter.requestPodcastHighlightDeletion(id, true, false).get();
+        server.respond(204, "");
+        HighlightSyncer syncer = sync(server.client(), null);
+        assertFalse(syncer.isRetryNeeded());
+        assertTrue(syncer.getFailureMessages().isEmpty());
+        assertEquals(Collections.singletonList("DELETE https://readwise.io/api/v2/highlights/1337/"),
+                server.requests);
+        assertNull(DBReader.getPodcastHighlight(id));
+        assertStatus(keptId, SYNCED, NONE);
+    }
+
+    @Test
+    public void testHighlightAlreadyDeletedOnReadwise() throws Exception {
+        long id = storeSynced(1337);
+        DBWriter.requestPodcastHighlightDeletion(id, true, false).get();
+        server.respond(404, "");
+        assertTrue(sync(server.client(), null).getFailureMessages().isEmpty());
+        assertNull(DBReader.getPodcastHighlight(id));
+    }
+
+    @Test
+    public void testDeletionIsRetriedWhenOffline() throws Exception {
+        long id = storeSynced(1337);
+        long otherId = storeSynced(42);
+        DBWriter.requestPodcastHighlightDeletion(id, true, false).get();
+        DBWriter.requestPodcastHighlightDeletion(otherId, true, false).get();
+        assertTrue(sync(server.client(), null).isRetryNeeded());
+        assertEquals(1, server.requests.size());
+        assertEquals(2, DBReader.getPodcastHighlightsToDelete().size());
+        server.respond(204, "").respond(204, "");
+        assertFalse(sync(server.client(), null).isRetryNeeded());
+        assertEquals(3, server.requests.size());
+        assertTrue(DBReader.getPodcastHighlightsToDelete().isEmpty());
+    }
+
+    @Test
+    public void testDeletionWaitsForValidToken() throws Exception {
+        long id = storeSynced(1337);
+        DBWriter.requestPodcastHighlightDeletion(id, true, false).get();
+        server.respond(401, "");
+        HighlightSyncer syncer = sync(server.client(), null);
+        assertFalse(syncer.isRetryNeeded());
+        assertEquals(Collections.singleton(R.string.readwise_token_invalid_dialog), syncer.getFailureMessages());
+        assertFalse(sync(null, null).isRetryNeeded());
+        assertStatus(id, SYNCED, NONE);
+        server.respond(204, "");
+        sync(server.client(), null);
+        assertNull(DBReader.getPodcastHighlight(id));
+    }
+
+    @Test
+    public void testRejectedDeletionIsReportedOnce() throws Exception {
+        long id = storeSynced(1337);
+        DBWriter.requestPodcastHighlightDeletion(id, true, false).get();
+        server.respond(400, "");
+        assertEquals(Collections.singleton(R.string.highlight_delete_readwise_failed_toast),
+                sync(server.client(), null).getFailureMessages());
+        assertNull(DBReader.getPodcastHighlight(id));
+    }
+
+    @Test
+    public void testHighlightDeletedBeforeItWasSent() throws Exception {
+        long id = store(PENDING, PENDING);
+        DBWriter.requestPodcastHighlightDeletion(id, true, true).get();
+        sync(server.client(), server.client());
+        assertTrue(server.requests.isEmpty());
+        assertNull(DBReader.getPodcastHighlight(id));
+    }
+
+    @Test
+    public void testDeletionIsOnlyOfferedForExistingCopies() {
+        PodcastHighlight highlight = create(PENDING, PENDING);
+        ReadwisePreferences.setApiToken(null);
+        assertFalse(HighlightEditBottomSheet.canDeleteFromReadwise(highlight));
+        assertFalse(HighlightEditBottomSheet.canDeleteFromRoam(highlight));
+        ReadwisePreferences.setApiToken("token");
+        RoamPreferences.connect("matt", "token", true);
+        assertTrue(HighlightEditBottomSheet.canDeleteFromReadwise(highlight));
+        assertTrue(HighlightEditBottomSheet.canDeleteFromRoam(highlight));
+        highlight.setSyncedReadwise(ERROR);
+        highlight.setSyncedRoam(SYNCED);
+        assertFalse(HighlightEditBottomSheet.canDeleteFromReadwise(highlight));
+        assertFalse(HighlightEditBottomSheet.canDeleteFromRoam(highlight));
+        highlight.setReadwiseId(1337);
+        highlight.setRoamBlock("matt/abcdefghi");
+        assertTrue(HighlightEditBottomSheet.canDeleteFromReadwise(highlight));
+        assertTrue(HighlightEditBottomSheet.canDeleteFromRoam(highlight));
+        RoamPreferences.connect("matt", "token", false);
+        assertFalse(HighlightEditBottomSheet.canDeleteFromRoam(highlight));
+        RoamPreferences.connect("other", "token", true);
+        assertFalse(HighlightEditBottomSheet.canDeleteFromRoam(highlight));
+        RoamPreferences.connect("matt", "token", true);
+        highlight.setSyncedReadwise(NONE);
+        highlight.setSyncedRoam(NONE);
+        assertFalse(HighlightEditBottomSheet.canDeleteFromReadwise(highlight));
+        assertFalse(HighlightEditBottomSheet.canDeleteFromRoam(highlight));
     }
 
     @Test
@@ -208,6 +325,7 @@ public class HighlightSyncerTest {
                 readwise == null ? null : new ReadwiseSyncService("token", readwise),
                 roam == null ? null : new RoamSyncService("token", "my graph", roam));
         syncer.syncPending();
+        syncer.deleteRequested();
         return syncer;
     }
 
@@ -222,6 +340,13 @@ public class HighlightSyncerTest {
 
     private long store(int readwise, int roam) throws Exception {
         PodcastHighlight highlight = create(readwise, roam);
+        DBWriter.savePodcastHighlight(highlight).get();
+        return highlight.getId();
+    }
+
+    private long storeSynced(long readwiseId) throws Exception {
+        PodcastHighlight highlight = create(SYNCED, NONE);
+        highlight.setReadwiseId(readwiseId);
         DBWriter.savePodcastHighlight(highlight).get();
         return highlight.getId();
     }

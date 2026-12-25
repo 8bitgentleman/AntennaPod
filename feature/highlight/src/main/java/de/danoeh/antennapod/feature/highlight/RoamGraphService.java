@@ -21,6 +21,7 @@ class RoamGraphService implements RoamService {
             + " [?p :block/children ?b] [?b :block/uid ?u] [?b :block/string ?s]]";
     private static final String UID_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     private static final int UID_LENGTH = 9;
+    private static final int TIMESTAMP_INDEX = 1;
     private static final int NOTE_INDEX = 9;
 
     private final RoamApi api;
@@ -46,9 +47,18 @@ class RoamGraphService implements RoamService {
 
     @Override
     public SyncResult syncHighlight(PodcastHighlight highlight) {
+        return write(highlight, false);
+    }
+
+    @Override
+    public SyncResult deleteHighlight(PodcastHighlight highlight) {
+        return write(highlight, true);
+    }
+
+    private SyncResult write(PodcastHighlight highlight, boolean delete) {
         String uid = highlight.getRoamBlock().substring(highlight.getRoamBlock().lastIndexOf('/') + 1);
         try {
-            JSONArray actions = buildActions(highlight, uid);
+            JSONArray actions = delete ? buildDeleteActions(uid) : buildActions(highlight, uid);
             if (actions.length() > 0) {
                 api.write(actions);
             }
@@ -60,6 +70,14 @@ class RoamGraphService implements RoamService {
             Log.e(TAG, "Roam sync error", e);
             return SyncResult.REJECTED;
         }
+    }
+
+    private JSONArray buildDeleteActions(String uid) throws RoamException, JSONException {
+        JSONArray actions = new JSONArray();
+        if (api.query(QUERY_BLOCKS, new JSONArray().put(uid)).length() > 0) {
+            actions.put(blockAction("delete-block", uid, null));
+        }
+        return actions;
     }
 
     private JSONArray buildActions(PodcastHighlight highlight, String uid) throws RoamException, JSONException {
@@ -81,6 +99,8 @@ class RoamGraphService implements RoamService {
         for (int i = 0; i < details.size(); i++) {
             if (!existing.containsKey(getChildUid(uid, i))) {
                 actions.put(create(parent(uid), getChildUid(uid, i), details.get(i)));
+            } else if (i == TIMESTAMP_INDEX && !details.get(i).equals(existing.get(getChildUid(uid, i)))) {
+                actions.put(blockAction("update-block", getChildUid(uid, i), details.get(i)));
             }
         }
         String note = RoamSyncService.getNoteBlock(highlight);

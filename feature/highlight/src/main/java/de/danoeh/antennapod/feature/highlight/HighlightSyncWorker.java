@@ -61,6 +61,7 @@ public class HighlightSyncWorker extends Worker {
                 RoamPreferences.isConfigured() ? createRoamService() : null);
         try {
             syncer.syncPending();
+            syncer.deleteRequested();
         } catch (ExecutionException e) {
             Log.e(TAG, "Storing sync status failed", e);
             return Result.retry();

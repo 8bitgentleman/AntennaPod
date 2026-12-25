@@ -73,10 +73,23 @@ public class ReadwiseSyncService {
         }
     }
 
+    SyncResult deleteHighlight(PodcastHighlight highlight) {
+        try (Response response = client.newCall(authorizedRequest(HIGHLIGHTS_URL + highlight.getReadwiseId() + "/")
+                .delete().build()).execute()) {
+            return response.code() == 404 ? SyncResult.SUCCESS : toResult(response);
+        } catch (IOException e) {
+            Log.e(TAG, "Delete highlight error", e);
+            return SyncResult.RETRY;
+        } catch (IllegalArgumentException e) {
+            return SyncResult.ACCESS_DENIED;
+        }
+    }
+
     private SyncResult update(PodcastHighlight highlight) throws IOException, JSONException {
         JSONObject body = new JSONObject();
         body.put("text", highlight.getText());
         body.put("note", highlight.getNote() == null ? "" : highlight.getNote());
+        body.put("location", highlight.getDisplayPositionSec());
         Request request = authorizedRequest(HIGHLIGHTS_URL + highlight.getReadwiseId() + "/")
                 .patch(RequestBody.create(body.toString(), JSON_MEDIA_TYPE))
                 .build();
