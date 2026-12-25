@@ -92,4 +92,4 @@ Open on the phone: speed, battery, heat, memory while playing, and Google's buil
 ## Handoff
 
 Tests and test builds do not need the Mac. The real app does, because the signing key stays there.
-Write the handoff when steps 1 to 5 are ready: build and sign, back up, install over the current app, phone checklist.
+The steps are in [mac-handoff.md](mac-handoff.md): build and sign, back up, install over the current app, phone checklist.
