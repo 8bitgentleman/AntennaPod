@@ -75,9 +75,9 @@ New feature modules need `apply from: "../../playFlavor.gradle"` in their `build
 
 Snipd-like capture: tap a button while listening → transcribe last N seconds on-device → edit → save to local DB and sync to Readwise/Roam.
 
-**One-tap capture** (player toolbar button, notification button)
-1. The button posts `HighlightRequestEvent`. The notification button goes through a session command in `Media3PlaybackService`, which cannot depend on this module. Playback continues
-2. `QuickCapture` stores the highlight at once without text (`TEXT_PENDING`), requests every configured sync service and plays a sound
+**One-tap capture** (player toolbar button, notification button, headphone button if chosen in the playback settings)
+1. The button posts `HighlightRequestEvent`. The notification and headphone buttons go through `Media3PlaybackService`, which cannot depend on this module. Playback continues
+2. `QuickCapture` stores the highlight at once without text (`TEXT_PENDING`), requests every configured sync service, plays a sound and vibrates
 3. `HighlightTranscriptionWorker` fills in the text through `HighlightTranscriber`, then enqueues `HighlightSyncWorker`. Text typed by the user in the meantime is kept
 4. If no text can be made, the reason is in `PodcastHighlight.getTextStatus()`. The highlight stays in the list and can be retried or typed. `HighlightSyncer` skips highlights without text
 
@@ -89,6 +89,11 @@ Snipd-like capture: tap a button while listening → transcribe last N seconds o
 **Transcription** (`HighlightTranscriber`)
 A publisher transcript is used when it covers the passage. Otherwise `AudioCaptureHelper` decodes the segment from the downloaded episode into an in-memory `AudioClip`, and `WhisperTranscriptionService` splits it at quiet points and runs it through Sherpa-ONNX with Moonshine v1 or Parakeet Ultra (model in app storage, downloaded via `ModelDownloadManager`).
 
+The result is a list of `TimedWord` with estimated times, for a window that is wider than the passage. `Passage.atSentences()` moves the start and end to the nearest sentence (then pause, then word), so the stored times can differ from the requested ones.
+
+**Change start and end** (`HighlightPassageBottomSheet`)
+Loads the words around a saved highlight and stores the new times and text with `DBWriter.updatePodcastHighlightPassage()`. `PodcastHighlight.isTextEdited()` means that the text was typed or its origin is unknown; ask before replacing it.
+
 **Sync flow**
 `HighlightSyncWorker` (unique work, needs network) sends every pending highlight through `HighlightSyncer`. It runs after saving, after changing a token and on app start.
 - **Readwise** (API v2, https://readwise.io/api_deets): creates with a unique `highlight_url` and stores the returned id; edits use PATCH on that id. Requests are safe to repeat, so failures are retried.
@@ -96,14 +101,15 @@ A publisher transcript is used when it covers the passage. Otherwise `AudioCaptu
 - **Roam with an “append-only” token** (`RoamSyncService`, Append API): can only append, so edits never reach Roam. Appending twice creates a duplicate, so a request with an unknown result is marked as error and only sent again when the user asks. Highlights that have a block reference wait for a “read+edit” token.
 - **Never add a sign-in with the Roam email and password.** Roam asked us not to (December 2026): it is their internal interface and gives access to the whole account.
 - Per-service status is in `PodcastHighlight`: not requested, pending, synced or error.
+- Deleting asks each time whether to delete in the services too. `DBWriter.requestPodcastHighlightDeletion()` hides the highlight and `HighlightSyncer` removes it for good once the services are done. Without that request, only the local row is deleted.
 
 **Browse**
-`HighlightsFragment` — accessible from the nav drawer. Shows highlights grouped by podcast/episode. Tap any highlight to re-open `HighlightEditBottomSheet` for edits or re-sync.
+`HighlightsFragment` — accessible from the nav drawer. Shows highlights grouped by podcast/episode, with search and a filter for stars (stars are local only). Tap any highlight to re-open `HighlightEditBottomSheet` for edits or re-sync.
 
 **Config classes**
 | Class | Stores |
 |---|---|
-| `WhisperPreferences` | Lookback duration, model (default shared preferences, written by the settings screen) |
+| `WhisperPreferences` | Lookback duration, model, capture sound and vibration (default shared preferences, written by the settings screen) |
 | `ReadwisePreferences` | Readwise API token |
 | `RoamPreferences` | Roam graph name, token, whether the token can edit, pages already initialized per graph |
 

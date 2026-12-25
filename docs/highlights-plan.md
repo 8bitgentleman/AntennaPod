@@ -8,12 +8,12 @@ What is left to build for podcast highlights in this fork, in order. Update the 
 | 2 | One-tap capture with automatic sync | Done, phone check open | Sound, notification button and battery |
 | 3 | Restore the speech library with a download script | Done, `scripts/downloadSherpaOnnx.sh` | Speed and battery |
 | 4 | Connect a Roam graph | Done with a graph token, real connection open | One real connection |
-| 5 | Send edits and deletions to Roam | Edits done with step 4, deletions planned | No |
-| 6 | Highlight from a headphone button, vibrate on capture | Planned, small | Yes, with real headphones |
-| 7 | Change the start and end of a saved highlight | Planned | Look and feel |
-| 8 | Play only the highlight, then return to the old position | Planned | Listening check |
-| 9 | Search, stars and dots on the seek bar | Planned | Look and feel |
-| 10 | Passages that start and end at pauses | Planned | Listening check |
+| 5 | Send edits and deletions to Roam and Readwise | Done, asks on each deletion | One real deletion in each |
+| 6 | Highlight from a headphone button, vibrate on capture | Done | Real headphones, vibration with the screen off |
+| 7 | Change the start and end of a saved highlight | Done | Look and feel |
+| 8 | Play only the highlight, then return to the old position | Rejected in December 2026 | No |
+| 9 | Search, stars and dots on the seek bar | Done | Look and feel |
+| 10 | Passages that start and end with a sentence | Done | Listening check |
 | 11 | Switch the speech model | Parakeet can be chosen, phone test open | Speed, battery and Google's built-in model |
 
 ## 1. Full backup
@@ -46,20 +46,21 @@ Settings → Integrations → Roam graph asks for the graph (name or link) and a
 - After connecting another graph, highlights of the first graph no longer change until it is connected again.
 - Append-only tokens and encrypted graphs still work, but later edits stay on the phone.
 
-Open: deleting a highlight on the phone leaves it in Roam and Readwise.
+Deleting a highlight asks each time whether it should also be deleted in Roam and Readwise. If so, it disappears from the list at once and is deleted in the services as soon as there is a connection.
 
 ## 6 to 10. Lessons from Snipd
 
 Based on a hands-on review of Snipd 4.3.32 on the phone (one test snip, December 2026).
 
-- **Headphone button:** the forward and previous buttons already have a setting for their action. Add "Highlight" as a choice there.
-- **Vibration:** Snipd confirms with a short vibration. Add it next to the sound, for when the phone is muted.
-- **Start and end:** Snipd needs 7 taps to change both, with two "Done" buttons in the manual editor. Use one screen and one button: tap a word in the podcast's transcript, or move the times when there is none.
-- **Text after a change:** Snipd can leave a quote that is no longer inside the snip. Make the text again when the times change, but ask first if it was edited by hand.
-- **Playing a highlight:** Snipd plays only the snip and keeps the position in the episode. The "play from here" button currently moves the episode.
-- **Editing during playback:** Snipd pauses the episode and leaves it paused. Playback has to continue as before.
-- **Search:** Snipd did not find a word that was only spoken. Search the text and the note.
-- **Pauses:** Snipd picked 90 seconds by itself and ended at a change of speaker. End highlights at a pause instead of a fixed length.
+- **Headphone button:** "Capture highlight" is a choice for the forward and previous buttons in the playback settings.
+- **Vibration:** a short vibration confirms a capture, for when the phone is muted. It can be turned off.
+- **Start and end:** Snipd needs 7 taps to change both, with two "Done" buttons in the manual editor. Here it is one screen with the words around the highlight: tap a word, or move an edge word by word, then save.
+- **Text after a change:** Snipd can leave a quote that is no longer inside the snip. Here the text always follows the times. Text edited by hand is only replaced after asking.
+- **Search:** Snipd did not find a word that was only spoken. Here the search covers the text, note, podcast and episode. Stars stay on the phone.
+- **Pauses:** Snipd picked 90 seconds by itself and ended at a change of speaker. Here the chosen length is a target. The start and the end each move to the nearest sentence, at most 10 seconds away.
+- **Editing during playback:** Snipd pauses the episode and leaves it paused. Changing a highlight here does not touch playback.
+
+The speech library gives no word times, so they are estimated from the position in the text of a piece. Compared with Parakeet's own times on 2149 words of real podcasts, half of the estimates are within 0.4 seconds and 90% within 1.4 seconds. In 121 test passages from 11 of the clips, 95% started and 99% ended with a sentence.
 
 Not reviewed: snips from headphones or the notification, offline use, and finishing an export.
 
