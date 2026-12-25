@@ -98,7 +98,6 @@
     <string name="drawer_feed_order_date_added">Sort by date added</string>
     <string name="drawer_feed_order_priority">Sort by priority</string>
     <string name="feed_priority_label">Podcast priority</string>
-    <string name="feed_priority_summary">Set a priority number for sorting. Higher number = higher priority (default: 1)</string>
     <string name="feed_priority_summary_current">Priority: %1$d (higher number = higher priority)</string>
     <string name="feed_priority_dialog_title">Set podcast priority</string>
     <string name="drawer_feed_counter_inbox">Number of episodes in the inbox</string>
@@ -1089,7 +1088,6 @@
     <string name="pref_whisper_download_model_sum">Download the selected Moonshine model (Tiny ~50 MB, Base ~200 MB)</string>
     <string name="pref_whisper_delete_model_title">Delete model</string>
     <string name="pref_whisper_delete_model_sum">Free storage used by the downloaded model</string>
-    <string name="highlights_screen_label">Highlights</string>
 
     <!-- Podcast highlights -->
     <string name="capture_save_locally_label">Save on this device</string>

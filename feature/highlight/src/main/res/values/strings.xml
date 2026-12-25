@@ -1,37 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_label">Capture highlight</string>
     <string name="capture_transcribe_label">Transcribe</string>
     <string name="capture_cancel_label">Cancel</string>
     <string name="capture_save_readwise_label">Save to Readwise</string>
     <string name="capture_share_label">Share…</string>
     <string name="capture_copy_label">Copy</string>
     <string name="capture_note_hint">Add a note (optional)</string>
-    <string name="capture_lookback_label">Last %d seconds</string>
-    <string name="capture_saved_toast">Saved to Readwise</string>
+    <plurals name="capture_lookback_label">
+        <item quantity="one">Last %d second</item>
+        <item quantity="other">Last %d seconds</item>
+    </plurals>
     <string name="capture_error_toast">Readwise rejected the highlight. It is still saved on this device.</string>
     <string name="capture_copied_toast">Copied</string>
     <string name="highlights_label">Highlights</string>
     <string name="highlight_pending_label">Pending sync</string>
     <string name="highlight_sync_error_label">Sync error</string>
     <string name="readwise_token_missing_message">Enter your Readwise API token to save highlights.</string>
-    <string name="readwise_validate_label">Validate token</string>
     <string name="readwise_token_hint">Readwise API token</string>
     <string name="readwise_token_valid_toast">Token is valid</string>
     <string name="readwise_token_invalid_toast">Invalid token</string>
-    <string name="whisper_model_label">Transcription model</string>
     <string name="whisper_model_tiny">Tiny (~50 MB)</string>
     <string name="whisper_model_base">Base (~200 MB, default)</string>
-    <string name="whisper_lookback_label">Default lookback duration</string>
-    <string name="whisper_delete_model_label">Delete model</string>
     <string name="whisper_model_not_downloaded">Not downloaded</string>
-    <string name="whisper_model_download_started">Download started</string>
-    <string name="capture_streaming_info">Capturing from a live stream buffers audio in memory.</string>
     <string name="capture_timestamp_in_episode">%1$s in %2$s</string>
     <string name="readwise_token_invalid_dialog">Readwise token is invalid. Update it in Settings → Integrations. Your highlight is saved and will be sent afterwards.</string>
-    <string name="readwise_rate_limited_toast">Readwise rate limited. Retry in %d seconds.</string>
-    <string name="capture_network_error_toast">Network error. Highlight saved locally and will sync when connected.</string>
-    <string name="readwise_get_token_button">Get token</string>
     <string name="highlights_label_short">Highlights</string>
     <string name="capture_streaming_warning">This episode is not downloaded, so the audio cannot be transcribed. You can type the highlight yourself.</string>
     <string name="whisper_model_recommendation">Recommended for your device: %s</string>
@@ -41,11 +33,8 @@
     <string name="highlight_play_from_here_label">Play from here</string>
     <string name="highlight_saved_toast">Saved</string>
     <string name="highlight_deleted_toast">Deleted</string>
-    <string name="highlight_synced_toast">Synced to Readwise</string>
     <string name="capture_save_roam_label">Save to Roam</string>
-    <string name="capture_saved_roam_toast">Saved to Roam</string>
     <string name="capture_error_roam_toast">Roam rejected the highlight. It is still saved on this device.</string>
-    <string name="roam_not_configured_message">Enter your Roam graph name and API token in Settings → Integrations.</string>
     <string name="roam_token_invalid_dialog">Roam token is invalid or access was denied. Update it in Settings → Integrations. Your highlight is saved and will be sent afterwards.</string>
     <string name="roam_api_token_hint">Roam API token (roam-graph-token-…)</string>
     <string name="roam_graph_name_hint">Graph name</string>

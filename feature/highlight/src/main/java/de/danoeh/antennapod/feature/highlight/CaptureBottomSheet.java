@@ -170,7 +170,8 @@ public class CaptureBottomSheet extends BottomSheetDialogFragment {
     }
 
     private void updateLookbackLabel(int sec) {
-        viewBinding.txtvLookbackValue.setText(getString(R.string.capture_lookback_label, sec));
+        viewBinding.txtvLookbackValue.setText(getResources().getQuantityString(
+                R.plurals.capture_lookback_label, sec, sec));
     }
 
     private void updateEpisodeInfo() {
