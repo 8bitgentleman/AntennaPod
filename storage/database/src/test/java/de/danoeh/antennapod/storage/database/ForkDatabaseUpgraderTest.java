@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
@@ -48,6 +49,22 @@ public class ForkDatabaseUpgraderTest {
             createPreviousDatabase(version);
             assertEquals("From version " + version, freshSchema, openAndDescribe());
         }
+    }
+
+    @Test
+    public void testUpgradeFromPreviousForkRevision() throws Exception {
+        String freshSchema = openAndDescribe();
+        PodDBAdapter.getInstance();
+        DBWriter.savePodcastHighlight(createHighlight()).get();
+        PodDBAdapter.tearDownTests();
+        try (SQLiteDatabase db = openRaw()) {
+            dropRevision4Columns(db);
+            db.setVersion(PodDBAdapter.VERSION - 1);
+        }
+        assertEquals(freshSchema, openAndDescribe());
+        PodcastHighlight highlight = DBReader.getPodcastHighlights().get(0);
+        assertTrue(highlight.isTextEdited());
+        assertFalse(highlight.isStarred());
     }
 
     @Test
@@ -132,6 +149,43 @@ public class ForkDatabaseUpgraderTest {
         assertStatus(highlight.getId(), PodcastHighlight.SYNC_SYNCED, PodcastHighlight.SYNC_NOT_REQUESTED);
     }
 
+    @Test
+    public void testChangedPassageReplacesTextAndIsSentAgain() throws Exception {
+        PodcastHighlight highlight = createHighlight();
+        highlight.setStartPositionSec(40);
+        highlight.setSyncedReadwise(PodcastHighlight.SYNC_SYNCED);
+        DBWriter.savePodcastHighlight(highlight).get();
+        DBWriter.updatePodcastHighlightTextAndNote(highlight.getId(), "text", "note").get();
+        assertFalse(DBReader.getPodcastHighlight(highlight.getId()).isTextEdited());
+        DBWriter.updatePodcastHighlightTextAndNote(highlight.getId(), "typed", "note").get();
+        assertTrue(DBReader.getPodcastHighlight(highlight.getId()).isTextEdited());
+
+        DBWriter.updatePodcastHighlightPassage(highlight.getId(), 50, 90, "words").get();
+        PodcastHighlight changed = DBReader.getPodcastHighlight(highlight.getId());
+        assertEquals("words", changed.getText());
+        assertEquals("note", changed.getNote());
+        assertEquals(50, changed.getDisplayPositionSec());
+        assertEquals(90, changed.getPositionSec());
+        assertFalse(changed.isTextEdited());
+        assertStatus(highlight.getId(), PodcastHighlight.SYNC_PENDING, PodcastHighlight.SYNC_NOT_REQUESTED);
+    }
+
+    @Test
+    public void testRequestedDeletionHidesHighlight() throws Exception {
+        PodcastHighlight highlight = createHighlight();
+        highlight.setSyncedReadwise(PodcastHighlight.SYNC_SYNCED);
+        highlight.setSyncedRoam(PodcastHighlight.SYNC_SYNCED);
+        DBWriter.savePodcastHighlight(highlight).get();
+        DBWriter.setPodcastHighlightStarred(highlight.getId(), true).get();
+        assertTrue(DBReader.getPodcastHighlights().get(0).isStarred());
+        DBWriter.requestPodcastHighlightDeletion(highlight.getId(), true, false).get();
+        assertTrue(DBReader.getPodcastHighlights().isEmpty());
+        assertEquals(1, DBReader.getPodcastHighlightsToDelete().size());
+        assertStatus(highlight.getId(), PodcastHighlight.SYNC_SYNCED, PodcastHighlight.SYNC_NOT_REQUESTED);
+        DBWriter.setPodcastHighlightRoamSyncedIfUnchanged(highlight).get();
+        assertStatus(highlight.getId(), PodcastHighlight.SYNC_SYNCED, PodcastHighlight.SYNC_NOT_REQUESTED);
+    }
+
     private PodcastHighlight createHighlight() {
         return new PodcastHighlight(1, "podcast", "episode", "url", null, "text", null, 100, 1);
     }
@@ -147,6 +201,7 @@ public class ForkDatabaseUpgraderTest {
             db.execSQL(highlights + PodDBAdapter.KEY_READWISE_ID);
             db.execSQL(highlights + PodDBAdapter.KEY_TEXT_STATUS);
             db.execSQL(highlights + PodDBAdapter.KEY_ROAM_BLOCK);
+            dropRevision4Columns(db);
             if (version < 3140000) {
                 db.execSQL(highlights + PodDBAdapter.KEY_SYNCED_ROAM);
             }
@@ -159,6 +214,13 @@ public class ForkDatabaseUpgraderTest {
             }
             db.setVersion(version);
         }
+    }
+
+    private static void dropRevision4Columns(SQLiteDatabase db) {
+        String highlights = "ALTER TABLE " + PodDBAdapter.TABLE_NAME_PODCAST_HIGHLIGHTS + " DROP COLUMN ";
+        db.execSQL(highlights + PodDBAdapter.KEY_STARRED);
+        db.execSQL(highlights + PodDBAdapter.KEY_TEXT_EDITED);
+        db.execSQL(highlights + PodDBAdapter.KEY_DELETION_REQUESTED);
     }
 
     private SQLiteDatabase openRaw() {

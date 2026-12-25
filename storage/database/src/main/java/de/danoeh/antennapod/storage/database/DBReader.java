@@ -857,9 +857,17 @@ public final class DBReader {
     }
 
     public static List<PodcastHighlight> getPodcastHighlights() {
+        return getPodcastHighlights(false);
+    }
+
+    public static List<PodcastHighlight> getPodcastHighlightsToDelete() {
+        return getPodcastHighlights(true);
+    }
+
+    private static List<PodcastHighlight> getPodcastHighlights(boolean deletionRequested) {
         PodDBAdapter adapter = PodDBAdapter.getInstance();
         adapter.open();
-        try (Cursor cursor = adapter.getPodcastHighlightsCursor()) {
+        try (Cursor cursor = adapter.getPodcastHighlightsCursor(deletionRequested)) {
             List<PodcastHighlight> highlights = new ArrayList<>(cursor.getCount());
             while (cursor.moveToNext()) {
                 highlights.add(cursorToPodcastHighlight(cursor));
@@ -905,6 +913,8 @@ public final class DBReader {
         highlight.setReadwiseId(cursor.getLong(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_READWISE_ID)));
         highlight.setStartPositionSec(cursor.getInt(
                 cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_START_POSITION_SEC)));
+        highlight.setStarred(cursor.getInt(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_STARRED)) > 0);
+        highlight.setTextEdited(cursor.getInt(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_TEXT_EDITED)) > 0);
         return highlight;
     }
 }

@@ -31,6 +31,8 @@ public class PodcastHighlight {
     private String roamBlock;
     private int syncedReadwise;
     private int syncedRoam;
+    private boolean starred = false;
+    private boolean textEdited = false;
 
     public PodcastHighlight(long feedItemId, String podcastName, String episodeTitle,
             String episodeUrl, String coverImageUrl, String text, String note,
@@ -130,6 +132,22 @@ public class PodcastHighlight {
 
     public void setTextStatus(int textStatus) {
         this.textStatus = textStatus;
+    }
+
+    public boolean isStarred() {
+        return starred;
+    }
+
+    public void setStarred(boolean starred) {
+        this.starred = starred;
+    }
+
+    public boolean isTextEdited() {
+        return textEdited;
+    }
+
+    public void setTextEdited(boolean textEdited) {
+        this.textEdited = textEdited;
     }
 
     public String getRoamBlock() {

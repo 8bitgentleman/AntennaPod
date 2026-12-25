@@ -86,7 +86,8 @@ public class HighlightTranscriptionWorker extends Worker {
         for (PodcastHighlight highlight : DBReader.getPodcastHighlights()) {
             if (highlight.getTextStatus() == PodcastHighlight.TEXT_IN_PROGRESS) {
                 DBWriter.setPodcastHighlightTranscription(
-                        highlight.getId(), PodcastHighlight.TEXT_FAILED, "").get();
+                        highlight.getId(), PodcastHighlight.TEXT_FAILED, "",
+                        highlight.getStartPositionSec(), highlight.getPositionSec()).get();
             }
         }
         for (PodcastHighlight highlight : DBReader.getPodcastHighlights()) {
@@ -106,6 +107,7 @@ public class HighlightTranscriptionWorker extends Worker {
                 DBReader.getFeedItem(highlight.getFeedItemId()), highlight.getPositionSec() * 1000,
                 highlight.getPositionSec() - highlight.getDisplayPositionSec());
         DBWriter.setPodcastHighlightTranscription(highlight.getId(),
-                transcriber.isCancelled() ? PodcastHighlight.TEXT_PENDING : result.status, result.text).get();
+                transcriber.isCancelled() ? PodcastHighlight.TEXT_PENDING : result.status, result.text,
+                highlight.getStartPositionSec(), highlight.getPositionSec()).get();
     }
 }

@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 
 import de.danoeh.antennapod.event.FeedItemEvent;
 import de.danoeh.antennapod.event.FeedListUpdateEvent;
+import de.danoeh.antennapod.event.HighlightsChangedEvent;
 import de.danoeh.antennapod.event.playback.PlaybackHistoryEvent;
 import de.danoeh.antennapod.event.QueueEvent;
 import de.danoeh.antennapod.event.FeedEvent;
@@ -1015,6 +1016,7 @@ public class DBWriter {
             } finally {
                 adapter.close();
             }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
         });
     }
 
@@ -1102,15 +1104,56 @@ public class DBWriter {
         });
     }
 
-    public static Future<?> setPodcastHighlightTranscription(long id, int textStatus, String text) {
+    public static Future<?> setPodcastHighlightTranscription(long id, int textStatus, String text,
+            int startPositionSec, int endPositionSec) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
             try {
-                adapter.setPodcastHighlightTranscription(id, textStatus, text);
+                adapter.setPodcastHighlightTranscription(id, textStatus, text, startPositionSec, endPositionSec);
             } finally {
                 adapter.close();
             }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
+        });
+    }
+
+    public static Future<?> updatePodcastHighlightPassage(long id, int startPositionSec, int endPositionSec,
+            String text) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.updatePodcastHighlightPassage(id, startPositionSec, endPositionSec, text);
+            } finally {
+                adapter.close();
+            }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
+        });
+    }
+
+    public static Future<?> setPodcastHighlightStarred(long id, boolean starred) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightStarred(id, starred);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> requestPodcastHighlightDeletion(long id, boolean fromReadwise, boolean fromRoam) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.requestPodcastHighlightDeletion(id, fromReadwise, fromRoam);
+            } finally {
+                adapter.close();
+            }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
         });
     }
 
@@ -1123,6 +1166,7 @@ public class DBWriter {
             } finally {
                 adapter.close();
             }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
         });
     }
 

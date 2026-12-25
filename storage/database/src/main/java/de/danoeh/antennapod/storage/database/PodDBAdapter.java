@@ -146,6 +146,9 @@ public class PodDBAdapter {
     public static final String KEY_CAPTURED_AT = "captured_at";
     public static final String KEY_SYNCED_READWISE = "synced_readwise";
     public static final String KEY_SYNCED_ROAM = "synced_roam";
+    public static final String KEY_STARRED = "starred";
+    public static final String KEY_TEXT_EDITED = "text_edited";
+    public static final String KEY_DELETION_REQUESTED = "deletion_requested";
     public static final String KEY_FEED_PRIORITY = "feed_priority";
 
     // Table names
@@ -269,6 +272,15 @@ public class PodDBAdapter {
     static final String CREATE_TABLE_FAVORITES = "CREATE TABLE "
             + TABLE_NAME_FAVORITES + "(" + KEY_ID + " INTEGER PRIMARY KEY,"
             + KEY_FEEDITEM + " INTEGER," + KEY_FEED + " INTEGER)";
+
+    private static final String SET_CHANGED_HIGHLIGHT_STATUS =
+            KEY_TEXT_STATUS + "=" + PodcastHighlight.TEXT_READY + ", "
+            + KEY_SYNCED_READWISE + "=CASE WHEN " + KEY_SYNCED_READWISE + "="
+            + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + PodcastHighlight.SYNC_NOT_REQUESTED
+            + " ELSE " + PodcastHighlight.SYNC_PENDING + " END, "
+            + KEY_SYNCED_ROAM + "=CASE WHEN " + KEY_ROAM_BLOCK + " IS NULL OR " + KEY_SYNCED_ROAM + "="
+            + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + KEY_SYNCED_ROAM
+            + " ELSE " + PodcastHighlight.SYNC_PENDING + " END";
 
     /**
      * All the tables in the database
@@ -1593,13 +1605,16 @@ public class PodDBAdapter {
         values.put(KEY_READWISE_ID, highlight.getReadwiseId());
         values.put(KEY_SYNCED_ROAM, highlight.getSyncedRoam());
         values.put(KEY_ROAM_BLOCK, highlight.getRoamBlock());
+        values.put(KEY_STARRED, highlight.isStarred());
+        values.put(KEY_TEXT_EDITED, highlight.isTextEdited());
+        values.put(KEY_DELETION_REQUESTED, false);
         long id = db.insert(TABLE_NAME_PODCAST_HIGHLIGHTS, null, values);
         highlight.setId(id);
     }
 
-    public Cursor getPodcastHighlightsCursor() {
-        return db.query(TABLE_NAME_PODCAST_HIGHLIGHTS, null, null, null, null, null,
-                KEY_CAPTURED_AT + " DESC");
+    public Cursor getPodcastHighlightsCursor(boolean deletionRequested) {
+        return db.query(TABLE_NAME_PODCAST_HIGHLIGHTS, null, KEY_DELETION_REQUESTED + "=?",
+                new String[]{deletionRequested ? "1" : "0"}, null, null, KEY_CAPTURED_AT + " DESC");
     }
 
     public Cursor getPodcastHighlightCursor(long id) {
@@ -1632,8 +1647,11 @@ public class PodDBAdapter {
         values.put(statusColumn, PodcastHighlight.SYNC_SYNCED);
         String note = highlight.getNote() == null ? "" : highlight.getNote();
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values,
-                KEY_ID + "=? AND " + KEY_HIGHLIGHT_TEXT + "=? AND IFNULL(" + KEY_HIGHLIGHT_NOTE + ", '')=?",
-                new String[]{String.valueOf(highlight.getId()), highlight.getText(), note});
+                KEY_ID + "=? AND " + KEY_HIGHLIGHT_TEXT + "=? AND IFNULL(" + KEY_HIGHLIGHT_NOTE + ", '')=? AND "
+                        + KEY_START_POSITION_SEC + "=? AND " + statusColumn + "!=?",
+                new String[]{String.valueOf(highlight.getId()), highlight.getText(), note,
+                        String.valueOf(highlight.getStartPositionSec()),
+                        String.valueOf(PodcastHighlight.SYNC_NOT_REQUESTED)});
     }
 
     public void updatePodcastHighlightRoamSyncStatus(long id, int syncedRoam) {
@@ -1652,15 +1670,18 @@ public class PodDBAdapter {
 
     public void updatePodcastHighlightTextAndNote(long id, String text, String note) {
         db.execSQL("UPDATE " + TABLE_NAME_PODCAST_HIGHLIGHTS
-                + " SET " + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_HIGHLIGHT_NOTE + "=?, "
-                + KEY_TEXT_STATUS + "=" + PodcastHighlight.TEXT_READY + ", "
-                + KEY_SYNCED_READWISE + "=CASE WHEN " + KEY_SYNCED_READWISE + "="
-                + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + PodcastHighlight.SYNC_NOT_REQUESTED
-                + " ELSE " + PodcastHighlight.SYNC_PENDING + " END, "
-                + KEY_SYNCED_ROAM + "=CASE WHEN " + KEY_ROAM_BLOCK + " IS NULL OR " + KEY_SYNCED_ROAM + "="
-                + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + KEY_SYNCED_ROAM
-                + " ELSE " + PodcastHighlight.SYNC_PENDING + " END"
-                + " WHERE " + KEY_ID + "=?", new Object[]{text, note, id});
+                + " SET " + KEY_TEXT_EDITED + "=CASE WHEN " + KEY_HIGHLIGHT_TEXT + "=? THEN " + KEY_TEXT_EDITED
+                + " ELSE 1 END, " + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_HIGHLIGHT_NOTE + "=?, "
+                + SET_CHANGED_HIGHLIGHT_STATUS
+                + " WHERE " + KEY_ID + "=?", new Object[]{text, text, note, id});
+    }
+
+    public void updatePodcastHighlightPassage(long id, int startPositionSec, int endPositionSec, String text) {
+        db.execSQL("UPDATE " + TABLE_NAME_PODCAST_HIGHLIGHTS
+                + " SET " + KEY_START_POSITION_SEC + "=?, " + KEY_POSITION_SEC + "=?, "
+                + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_TEXT_EDITED + "=0, "
+                + SET_CHANGED_HIGHLIGHT_STATUS
+                + " WHERE " + KEY_ID + "=?", new Object[]{startPositionSec, endPositionSec, text, id});
     }
 
     public void updatePodcastHighlightTextStatus(long id, int oldStatus, int newStatus) {
@@ -1670,12 +1691,35 @@ public class PodDBAdapter {
                 new String[]{String.valueOf(id), String.valueOf(oldStatus)});
     }
 
-    public void setPodcastHighlightTranscription(long id, int textStatus, String text) {
+    public void setPodcastHighlightTranscription(long id, int textStatus, String text,
+            int startPositionSec, int endPositionSec) {
         ContentValues values = new ContentValues();
         values.put(KEY_TEXT_STATUS, textStatus);
         values.put(KEY_HIGHLIGHT_TEXT, text);
+        values.put(KEY_START_POSITION_SEC, startPositionSec);
+        values.put(KEY_POSITION_SEC, endPositionSec);
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=? AND " + KEY_TEXT_STATUS + "=?",
                 new String[]{String.valueOf(id), String.valueOf(PodcastHighlight.TEXT_IN_PROGRESS)});
+    }
+
+    public void setPodcastHighlightStarred(long id, boolean starred) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_STARRED, starred);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void requestPodcastHighlightDeletion(long id, boolean fromReadwise, boolean fromRoam) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_DELETION_REQUESTED, true);
+        if (!fromReadwise) {
+            values.put(KEY_SYNCED_READWISE, PodcastHighlight.SYNC_NOT_REQUESTED);
+        }
+        if (!fromRoam) {
+            values.put(KEY_SYNCED_ROAM, PodcastHighlight.SYNC_NOT_REQUESTED);
+        }
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
+                new String[]{String.valueOf(id)});
     }
 
     public void deletePodcastHighlight(long id) {
