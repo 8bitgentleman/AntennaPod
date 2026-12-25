@@ -6,7 +6,7 @@ What is left to build for podcast highlights in this fork, in order. Update the 
 |---|---|---|---|
 | 1 | Full backup and restore, including app settings | Done | Quick check on the phone |
 | 2 | One-tap capture with automatic sync | Done, phone check open | Sound, notification button and battery |
-| 3 | Restore the speech library with a download script | Waiting for access to Hugging Face | No |
+| 3 | Restore the speech library with a download script | Done, `scripts/downloadSherpaOnnx.sh` | Speed and battery |
 | 4 | Roam sign-in and graph picker | Done, real sign-in open | One real sign-in |
 | 5 | Send edits and deletions to Roam | Edits done with step 4, deletions planned | No |
 | 6 | Highlight page, search and stars | Planned | Look and feel |

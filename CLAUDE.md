@@ -114,7 +114,7 @@ A publisher transcript is used when it covers the passage. Otherwise `AudioCaptu
 - App: `versionCode` only has to increase. `UPSTREAM_VERSION_CODE` in `app/build.gradle` must be set to upstream's version code when merging, because `PreferenceUpgrader` uses it.
 
 **Transcription engine**
-`:feature:sherpa-onnx` is a thin Gradle module around `feature/sherpa-onnx/libs/sherpa-onnx.aar`. That file is not in git, so a fresh clone does not build without it. `WhisperTranscriptionService` is the only consumer. Model files (4 × `.onnx`) are downloaded at runtime, not bundled.
+`:feature:sherpa-onnx` is a thin Gradle module around `feature/sherpa-onnx/libs/sherpa-onnx.aar`. That file is not in git. Run `scripts/downloadSherpaOnnx.sh` once after cloning; it downloads a fixed version and checks it. `WhisperTranscriptionService` is the only consumer. Model files (4 × `.onnx`) are downloaded at runtime, not bundled.
 
 ---
 
