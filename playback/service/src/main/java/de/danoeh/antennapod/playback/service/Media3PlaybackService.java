@@ -248,6 +248,9 @@ public class Media3PlaybackService extends MediaLibraryService {
                     case KeyEvent.KEYCODE_MEDIA_REWIND:
                         seekBack();
                         break;
+                    case KeyEvent.KEYCODE_BOOKMARK:
+                        requestHighlight();
+                        break;
                     case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                     default:
                         seekForward();
@@ -285,6 +288,13 @@ public class Media3PlaybackService extends MediaLibraryService {
         MediaSession.ControllerInfo controller = mediaSession.getControllerForCurrentRequest();
         // Skip buttons of the app itself (player screen, notification, widget) are not remapped
         return controller != null && !getPackageName().equals(controller.getPackageName());
+    }
+
+    private void requestHighlight() {
+        if (currentPlayable != null) {
+            EventBus.getDefault().post(new HighlightRequestEvent(
+                    currentPlayable.getId(), (int) player.getCurrentPosition()));
+        }
     }
 
     private void loadCurrentMediaWhileCasting() {
@@ -346,8 +356,7 @@ public class Media3PlaybackService extends MediaLibraryService {
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             } else if (customCommand.customAction.equals(SESSION_COMMAND_HIGHLIGHT.customAction)
                     && currentPlayable != null) {
-                EventBus.getDefault().post(new HighlightRequestEvent(
-                        currentPlayable.getId(), (int) player.getCurrentPosition()));
+                requestHighlight();
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             }
             return super.onCustomCommand(session, controller, customCommand, args);

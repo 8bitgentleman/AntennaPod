@@ -1,8 +1,14 @@
 package de.danoeh.antennapod.feature.highlight;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 
+import androidx.preference.PreferenceManager;
 import androidx.test.core.app.ApplicationProvider;
+import androidx.work.Configuration;
+import androidx.work.WorkManager;
 
 import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.model.feed.FeedItem;
@@ -25,6 +31,7 @@ import java.util.Date;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
 public class QuickCaptureTest {
@@ -150,6 +157,33 @@ public class QuickCaptureTest {
             }
         });
         assertEquals(PodcastHighlight.TEXT_PENDING, getHighlight().getTextStatus());
+    }
+
+    @Test
+    public void testVibratesOnlyWhenSavedAndEnabled() {
+        WorkManager.initialize(context, new Configuration.Builder()
+                .setExecutor(command -> { }).setTaskExecutor(command -> { }).build());
+        Vibrator vibrator = ((VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE))
+                .getDefaultVibrator();
+        QuickCapture quickCapture = new QuickCapture(context);
+        SharedPreferences.Editor prefs = PreferenceManager.getDefaultSharedPreferences(context).edit();
+        prefs.putBoolean(WhisperPreferences.PREF_CAPTURE_SOUND, false).commit();
+
+        quickCapture.onStored(false);
+        assertFalse(shadowOf(vibrator).isVibrating());
+
+        prefs.putBoolean(WhisperPreferences.PREF_CAPTURE_VIBRATION, false).commit();
+        quickCapture.onStored(true);
+        assertFalse(shadowOf(vibrator).isVibrating());
+
+        prefs.remove(WhisperPreferences.PREF_CAPTURE_VIBRATION).commit();
+        shadowOf(vibrator).setHasVibrator(false);
+        quickCapture.onStored(true);
+        assertFalse(shadowOf(vibrator).isVibrating());
+
+        shadowOf(vibrator).setHasVibrator(true);
+        quickCapture.onStored(true);
+        assertTrue(shadowOf(vibrator).isVibrating());
     }
 
     private void sync() throws Exception {

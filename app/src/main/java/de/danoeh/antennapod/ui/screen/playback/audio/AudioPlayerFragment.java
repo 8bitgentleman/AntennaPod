@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.cardview.widget.CardView;
 import androidx.fragment.app.Fragment;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
@@ -48,6 +49,7 @@ import org.greenrobot.eventbus.ThreadMode;
 
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -56,6 +58,7 @@ import de.danoeh.antennapod.activity.MainActivity;
 import de.danoeh.antennapod.ui.common.Converter;
 import de.danoeh.antennapod.ui.screen.feed.preferences.SkipPreferenceDialog;
 import de.danoeh.antennapod.event.FeedItemEvent;
+import de.danoeh.antennapod.event.HighlightsChangedEvent;
 import de.danoeh.antennapod.event.PlayerErrorEvent;
 import de.danoeh.antennapod.event.PlayerStatusEvent;
 import de.danoeh.antennapod.event.playback.BufferUpdateEvent;
@@ -69,10 +72,12 @@ import de.danoeh.antennapod.ui.episodeslist.FeedItemMenuHandler;
 import de.danoeh.antennapod.model.feed.Chapter;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
+import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.playback.cast.CastEnabledActivity;
 import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -105,6 +110,7 @@ public class AudioPlayerFragment extends Fragment implements
 
     private FeedMedia currentMedia;
     private Disposable disposable;
+    private Disposable highlightsDisposable;
     private boolean showTimeLeft;
     private boolean seekedToChapterStart = false;
     private int currentChapterIndex = -1;
@@ -295,8 +301,12 @@ public class AudioPlayerFragment extends Fragment implements
         .subscribeOn(Schedulers.computation())
         .observeOn(AndroidSchedulers.mainThread())
         .subscribe(media -> {
+            if (currentMedia == null || currentMedia.getId() != media.getId()) {
+                sbPosition.setHighlightPos(Collections.emptyList());
+            }
             currentMedia = media;
             updateUi();
+            loadHighlights();
             if (media.getChapters() == null) {
                 loadChapters(media);
             }
@@ -308,6 +318,39 @@ public class AudioPlayerFragment extends Fragment implements
                 .subscribeOn(Schedulers.computation())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(this::updateUi, error -> Log.e(TAG, Log.getStackTraceString(error)));
+    }
+
+    private void loadHighlights() {
+        if (highlightsDisposable != null) {
+            highlightsDisposable.dispose();
+        }
+        final FeedMedia media = currentMedia;
+        highlightsDisposable = Single.fromCallable(() -> getHighlightPositions(media))
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(sbPosition::setHighlightPos, error -> Log.e(TAG, Log.getStackTraceString(error)));
+    }
+
+    @VisibleForTesting
+    static List<Float> getHighlightPositions(FeedMedia media) {
+        List<Float> positions = new ArrayList<>();
+        if (media.getDuration() <= 0) {
+            return positions;
+        }
+        for (PodcastHighlight highlight : DBReader.getPodcastHighlights()) {
+            float position = highlight.getDisplayPositionSec() * 1000f / media.getDuration();
+            if (highlight.getFeedItemId() == media.getItemId() && position <= 1) {
+                positions.add(position);
+            }
+        }
+        return positions;
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onHighlightsChanged(HighlightsChangedEvent event) {
+        if (currentMedia != null) {
+            loadHighlights();
+        }
     }
 
     private void updateUi() {
@@ -355,6 +398,9 @@ public class AudioPlayerFragment extends Fragment implements
         EventBus.getDefault().unregister(this);
         if (disposable != null) {
             disposable.dispose();
+        }
+        if (highlightsDisposable != null) {
+            highlightsDisposable.dispose();
         }
     }
 

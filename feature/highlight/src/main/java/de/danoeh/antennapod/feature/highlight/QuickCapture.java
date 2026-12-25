@@ -3,9 +3,14 @@ package de.danoeh.antennapod.feature.highlight;
 import android.content.Context;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -30,12 +35,14 @@ public class QuickCapture {
     private static final int DOUBLE_TAP_MS = 1500;
     private static final int TONE_VOLUME = 60;
     private static final int TONE_DURATION_MS = 150;
+    private static final int VIBRATION_DURATION_MS = 60;
 
     private final Context context;
     private long lastMediaId = -1;
     private long lastCaptureTime;
 
-    private QuickCapture(Context context) {
+    @VisibleForTesting
+    QuickCapture(Context context) {
         this.context = context;
     }
 
@@ -60,11 +67,15 @@ public class QuickCapture {
                 });
     }
 
-    private void onStored(boolean saved) {
+    @VisibleForTesting
+    void onStored(boolean saved) {
         if (saved) {
             HighlightTranscriptionWorker.enqueue(context);
             if (WhisperPreferences.isCaptureSoundEnabled()) {
                 playSound();
+            }
+            if (WhisperPreferences.isCaptureVibrationEnabled()) {
+                vibrate();
             }
         }
         Toast.makeText(context, saved ? R.string.capture_quick_saved_toast : R.string.highlight_save_failed_toast,
@@ -78,6 +89,28 @@ public class QuickCapture {
             new Handler(Looper.getMainLooper()).postDelayed(tone::release, 2L * TONE_DURATION_MS);
         } catch (RuntimeException e) {
             Log.e(TAG, "Playing sound failed", e);
+        }
+    }
+
+    private void vibrate() {
+        final Vibrator vibrator;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager vibratorManager = (VibratorManager)
+                    context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            vibrator = vibratorManager.getDefaultVibrator();
+        } else {
+            vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        }
+        if (vibrator == null || !vibrator.hasVibrator()) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(VibrationEffect.createOneShot(VIBRATION_DURATION_MS, VibrationEffect.DEFAULT_AMPLITUDE),
+                    VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK));
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createOneShot(VIBRATION_DURATION_MS, VibrationEffect.DEFAULT_AMPLITUDE));
+        } else {
+            vibrator.vibrate(VIBRATION_DURATION_MS);
         }
     }
 

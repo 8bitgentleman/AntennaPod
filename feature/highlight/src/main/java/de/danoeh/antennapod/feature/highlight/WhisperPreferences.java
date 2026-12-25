@@ -9,6 +9,7 @@ public abstract class WhisperPreferences {
     static final String PREF_MODEL = "pref_whisper_model";
     static final String PREF_LOOKBACK_SEC = "pref_whisper_lookback";
     static final String PREF_CAPTURE_SOUND = "pref_highlight_capture_sound";
+    static final String PREF_CAPTURE_VIBRATION = "pref_highlight_capture_vibration";
 
     public static final String MODEL_TINY = "tiny";
     public static final String MODEL_BASE = "base";
@@ -31,6 +32,10 @@ public abstract class WhisperPreferences {
 
     public static boolean isCaptureSoundEnabled() {
         return prefs.getBoolean(PREF_CAPTURE_SOUND, true);
+    }
+
+    public static boolean isCaptureVibrationEnabled() {
+        return prefs.getBoolean(PREF_CAPTURE_VIBRATION, true);
     }
 
     public static int getLookbackSec() {
