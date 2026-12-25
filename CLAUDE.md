@@ -87,13 +87,14 @@ Snipd-like capture: tap a button while listening → transcribe last N seconds o
 3. Saving stores the highlight with `DBWriter.savePodcastHighlight()`, marks the requested services as pending and enqueues `HighlightSyncWorker`
 
 **Transcription** (`HighlightTranscriber`)
-A publisher transcript is used when it covers the passage. Otherwise `AudioCaptureHelper` decodes the segment from the downloaded episode into an in-memory `AudioClip`, and `WhisperTranscriptionService` splits it at quiet points and runs it through Sherpa-ONNX / Moonshine v1 (model in app storage, downloaded via `ModelDownloadManager`).
+A publisher transcript is used when it covers the passage. Otherwise `AudioCaptureHelper` decodes the segment from the downloaded episode into an in-memory `AudioClip`, and `WhisperTranscriptionService` splits it at quiet points and runs it through Sherpa-ONNX with Moonshine v1 or Parakeet Ultra (model in app storage, downloaded via `ModelDownloadManager`).
 
 **Sync flow**
 `HighlightSyncWorker` (unique work, needs network) sends every pending highlight through `HighlightSyncer`. It runs after saving, after changing a token and on app start.
 - **Readwise** (API v2, https://readwise.io/api_deets): creates with a unique `highlight_url` and stores the returned id; edits use PATCH on that id. Requests are safe to repeat, so failures are retried.
-- **Roam with an account** (`RoamAccount`, `RoamGraphService`): signs in like Roam's own web app and uses the Backend API (https://roamdocs.fyi). `PodcastHighlight.getRoamBlock()` is `graph/uid` and is stored before the first request, so requests can be repeated and edits update the same block, even after another graph was chosen. The password is never stored, the session is encrypted by `RoamTokenStore` and not part of any backup.
-- **Roam with an API token** (`RoamSyncService`, Append API): can only append, so edits never reach Roam. Appending twice creates a duplicate, so a request with an unknown result is marked as error and only sent again when the user asks. Highlights that have a block reference wait until the user signs in again.
+- **Roam with a “read+edit” token** (`RoamApi`, `RoamGraphService`): uses the Backend API (https://roamdocs.fyi). `PodcastHighlight.getRoamBlock()` is `graph/uid` and is stored before the first request, so requests can be repeated and edits update the same block. A token belongs to one graph, so highlights of another graph wait until that graph is connected again.
+- **Roam with an “append-only” token** (`RoamSyncService`, Append API): can only append, so edits never reach Roam. Appending twice creates a duplicate, so a request with an unknown result is marked as error and only sent again when the user asks. Highlights that have a block reference wait for a “read+edit” token.
+- **Never add a sign-in with the Roam email and password.** Roam asked us not to (December 2026): it is their internal interface and gives access to the whole account.
 - Per-service status is in `PodcastHighlight`: not requested, pending, synced or error.
 
 **Browse**
@@ -104,7 +105,7 @@ A publisher transcript is used when it covers the passage. Otherwise `AudioCaptu
 |---|---|
 | `WhisperPreferences` | Lookback duration, model (default shared preferences, written by the settings screen) |
 | `ReadwisePreferences` | Readwise API token |
-| `RoamPreferences` | Roam account, graph name, append token, pages already initialized per graph |
+| `RoamPreferences` | Roam graph name, token, whether the token can edit, pages already initialized per graph |
 
 **DB**
 `PodcastHighlight` model → `PodcastHighlights` table. Fork tables and columns are created in `ForkDatabaseUpgrader`, never in `DBUpgrader` or the `CREATE_TABLE` statements of `PodDBAdapter`.
@@ -114,7 +115,7 @@ A publisher transcript is used when it covers the passage. Otherwise `AudioCaptu
 - App: `versionCode` only has to increase. `UPSTREAM_VERSION_CODE` in `app/build.gradle` must be set to upstream's version code when merging, because `PreferenceUpgrader` uses it.
 
 **Transcription engine**
-`:feature:sherpa-onnx` is a thin Gradle module around `feature/sherpa-onnx/libs/sherpa-onnx.aar`. That file is not in git. Run `scripts/downloadSherpaOnnx.sh` once after cloning; it downloads a fixed version and checks it. `WhisperTranscriptionService` is the only consumer. Model files (4 × `.onnx`) are downloaded at runtime, not bundled.
+`:feature:sherpa-onnx` is a thin Gradle module around `feature/sherpa-onnx/libs/sherpa-onnx.aar`. That file is not in git. Run `scripts/downloadSherpaOnnx.sh` once after cloning; it downloads a fixed version and checks it. `WhisperTranscriptionService` is the only consumer. Model files are downloaded at runtime, not bundled.
 
 ---
 

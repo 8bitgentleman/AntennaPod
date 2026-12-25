@@ -19,8 +19,8 @@
     <string name="readwise_token_hint">Readwise API token</string>
     <string name="readwise_token_valid_toast">Token is valid</string>
     <string name="readwise_token_invalid_toast">Invalid token</string>
-    <string name="whisper_model_tiny">Tiny (~50 MB)</string>
-    <string name="whisper_model_base">Base (~200 MB, default)</string>
+    <string name="whisper_model_tiny">Tiny (~125 MB)</string>
+    <string name="whisper_model_base">Base (~290 MB, default)</string>
     <string name="whisper_model_not_downloaded">Not downloaded</string>
     <string name="capture_timestamp_in_episode">%1$s in %2$s</string>
     <string name="readwise_token_invalid_dialog">Readwise token is invalid. Update it in Settings → Integrations. Your highlight is saved and will be sent afterwards.</string>
@@ -37,6 +37,6 @@
     <string name="capture_error_roam_toast">Roam rejected the highlight. It is still saved on this device.</string>
     <string name="roam_token_invalid_dialog">Roam token is invalid or access was denied. Update it in Settings → Integrations. Your highlight is saved and will be sent afterwards.</string>
     <string name="roam_api_token_hint">Roam API token (roam-graph-token-…)</string>
-    <string name="roam_graph_name_hint">Graph name</string>
+    <string name="roam_graph_name_hint">Graph name or link</string>
     <string name="capture_setup_integrations_label">Set up integrations…</string>
 </resources>

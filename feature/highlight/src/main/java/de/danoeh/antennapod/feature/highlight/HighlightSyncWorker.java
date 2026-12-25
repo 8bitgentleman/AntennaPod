@@ -46,10 +46,10 @@ public class HighlightSyncWorker extends Worker {
     }
 
     private RoamService createRoamService() {
+        String token = RoamPreferences.getApiToken();
         String graphName = RoamPreferences.getGraphName();
-        return RoamPreferences.getAccount() != null
-                ? new RoamGraphService(new RoamAccount(getApplicationContext()), graphName)
-                : new RoamSyncService(RoamPreferences.getApiToken(), graphName);
+        return RoamPreferences.canEdit()
+                ? new RoamGraphService(new RoamApi(token, graphName)) : new RoamSyncService(token, graphName);
     }
 
     @NonNull

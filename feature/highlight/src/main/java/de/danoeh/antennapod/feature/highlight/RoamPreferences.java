@@ -2,7 +2,9 @@ package de.danoeh.antennapod.feature.highlight;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.AtomicFile;
 
+import java.io.File;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -16,8 +18,11 @@ public abstract class RoamPreferences {
             "de.danoeh.antennapod.feature.highlight.roam_initialized_pages";
     private static final String PREF_INITIALIZED_GRAPH_PAGES =
             "de.danoeh.antennapod.feature.highlight.roam_initialized_graph_pages";
-    private static final String PREF_ACCOUNT = "de.danoeh.antennapod.feature.highlight.roam_account";
-    private static final String PREF_SESSION_EXPIRED = "de.danoeh.antennapod.feature.highlight.roam_session_expired";
+    private static final String PREF_CAN_EDIT = "de.danoeh.antennapod.feature.highlight.roam_can_edit";
+    private static final String PREF_LEGACY_ACCOUNT = "de.danoeh.antennapod.feature.highlight.roam_account";
+    private static final String PREF_LEGACY_SESSION_EXPIRED =
+            "de.danoeh.antennapod.feature.highlight.roam_session_expired";
+    private static final String LEGACY_SESSION_FILE = "roam_session";
     private static final Pattern GRAPH_URL = Pattern.compile("#/(?:app|offline)/([^/?]+)");
 
     private static SharedPreferences prefs;
@@ -31,44 +36,46 @@ public abstract class RoamPreferences {
             }
             prefs.edit().remove(PREF_INITIALIZED_PAGES).apply();
         }
+        deleteLegacySession(context);
+    }
+
+    private static void deleteLegacySession(Context context) {
+        prefs.edit().remove(PREF_LEGACY_ACCOUNT).remove(PREF_LEGACY_SESSION_EXPIRED).apply();
+        new AtomicFile(new File(context.getNoBackupFilesDir(), LEGACY_SESSION_FILE)).delete();
     }
 
     public static String getApiToken() {
         return prefs.getString(PREF_API_TOKEN, null);
     }
 
-    public static void setApiToken(String token) {
-        prefs.edit().putString(PREF_API_TOKEN, token).apply();
-    }
-
     public static String getGraphName() {
         return prefs.getString(PREF_GRAPH_NAME, null);
-    }
-
-    public static void setGraphName(String graphName) {
-        prefs.edit().putString(PREF_GRAPH_NAME, normalizeGraphName(graphName)).apply();
     }
 
     public static boolean isConfigured() {
         String token = getApiToken();
         String graph = getGraphName();
-        return (getAccount() != null || (token != null && !token.isEmpty())) && graph != null && !graph.isEmpty();
+        return token != null && !token.isEmpty() && graph != null && !graph.isEmpty();
     }
 
-    public static String getAccount() {
-        return prefs.getString(PREF_ACCOUNT, null);
+    public static boolean canEdit() {
+        return prefs.getBoolean(PREF_CAN_EDIT, false);
     }
 
-    static void setAccount(String email) {
-        prefs.edit().putString(PREF_ACCOUNT, email).remove(PREF_SESSION_EXPIRED).apply();
+    static boolean canUpdate(String roamBlock) {
+        return isConfigured() && canEdit() && roamBlock != null && roamBlock.startsWith(getGraphName() + "/");
     }
 
-    public static boolean isSessionExpired() {
-        return prefs.getBoolean(PREF_SESSION_EXPIRED, false);
+    static void connect(String graphName, String apiToken, boolean canEdit) {
+        prefs.edit()
+                .putString(PREF_GRAPH_NAME, normalizeGraphName(graphName))
+                .putString(PREF_API_TOKEN, apiToken)
+                .putBoolean(PREF_CAN_EDIT, canEdit)
+                .apply();
     }
 
-    static void setSessionExpired() {
-        prefs.edit().putBoolean(PREF_SESSION_EXPIRED, true).apply();
+    static void disconnect() {
+        prefs.edit().remove(PREF_GRAPH_NAME).remove(PREF_API_TOKEN).remove(PREF_CAN_EDIT).apply();
     }
 
     static String normalizeGraphName(String input) {

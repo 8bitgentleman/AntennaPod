@@ -7,14 +7,14 @@ What is left to build for podcast highlights in this fork, in order. Update the 
 | 1 | Full backup and restore, including app settings | Done | Quick check on the phone |
 | 2 | One-tap capture with automatic sync | Done, phone check open | Sound, notification button and battery |
 | 3 | Restore the speech library with a download script | Done, `scripts/downloadSherpaOnnx.sh` | Speed and battery |
-| 4 | Roam sign-in and graph picker | Done, real sign-in open | One real sign-in |
+| 4 | Connect a Roam graph | Done with a graph token, real connection open | One real connection |
 | 5 | Send edits and deletions to Roam | Edits done with step 4, deletions planned | No |
 | 6 | Highlight from a headphone button, vibrate on capture | Planned, small | Yes, with real headphones |
 | 7 | Change the start and end of a saved highlight | Planned | Look and feel |
 | 8 | Play only the highlight, then return to the old position | Planned | Listening check |
 | 9 | Search, stars and dots on the seek bar | Planned | Look and feel |
 | 10 | Passages that start and end at pauses | Planned | Listening check |
-| 11 | Switch the speech model | Accuracy compared, phone test open | Speed, battery and Google's built-in model |
+| 11 | Switch the speech model | Parakeet can be chosen, phone test open | Speed, battery and Google's built-in model |
 
 ## 1. Full backup
 
@@ -35,17 +35,16 @@ The database export leaves out nearly all settings. The full backup is a zip fil
 
 The panel for choosing the length and editing before saving stays available.
 
-## 4 and 5. Roam sign-in
+## 4 and 5. Roam connection
 
-The sign-in is ported from Parity. Settings → Integrations → Roam account asks for the Roam email and password.
+Settings → Integrations → Roam graph asks for the graph (name or link) and an API token.
 
-- An account with one graph uses it right away. With several graphs, a list is shown.
-- The password is used for one request and never stored. The session is encrypted on the phone and not part of any backup.
+- A first version signed in with the Roam email and password, like Parity does. Roam asked not to ship that, so it was removed before any release.
+- A token with the role “read+edit” gives access to one graph and can be deleted in Roam. The app checks it before saving.
 - Every highlight gets a known block id. Retries cannot create duplicates, and later edits change the same block.
 - Editing a highlight on the phone replaces its text in Roam, including changes made there by hand.
-- Highlights sent with an API token have no known block, so their later edits stay on the phone.
-- The API token stays available. It can only add to one graph, while a sign-in gives access to the whole account.
-- The sign-in uses the interface of Roam's own web app, which is not documented for other apps and can change.
+- After connecting another graph, highlights of the first graph no longer change until it is connected again.
+- Append-only tokens and encrypted graphs still work, but later edits stay on the phone.
 
 Open: deleting a highlight on the phone leaves it in Roam and Readwise.
 
@@ -85,7 +84,7 @@ Accuracy was compared off the phone in December 2026: 32 one-minute clips from 1
 - Moonshine Base skipped sentences in one clip and made up lyrics over music in another.
 - Pieces of up to 20 instead of 28 seconds brought the skipped sentences back. Moonshine Base went from 15.0 to 14.0, which can be chance. Parakeet stayed the same and needed less memory. 15 seconds was not better.
 
-Recommended: Parakeet Ultra with pieces of up to 20 seconds. Its license (CC BY 4.0) requires a credit.
+Parakeet Ultra can be chosen in the settings and all models get pieces of up to 20 seconds. Moonshine Base stays the default until the phone test. The license of Parakeet (CC BY 4.0) requires the credit in the list of licenses.
 
 Open on the phone: speed, battery, heat, memory while playing, and Google's built-in model.
 

@@ -67,8 +67,8 @@ public class RoamSyncService implements RoamService {
     }
 
     @Override
-    public int getAccessDeniedMessage() {
-        return R.string.roam_token_invalid_dialog;
+    public boolean canSync(PodcastHighlight highlight) {
+        return highlight.getRoamBlock() == null;
     }
 
     @Override

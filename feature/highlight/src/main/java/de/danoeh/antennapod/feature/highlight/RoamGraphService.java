@@ -23,13 +23,15 @@ class RoamGraphService implements RoamService {
     private static final int UID_LENGTH = 9;
     private static final int NOTE_INDEX = 9;
 
-    private final RoamAccount account;
-    private final String graphName;
-    private int accessDeniedMessage = R.string.roam_signed_out_message;
+    private final RoamApi api;
 
-    RoamGraphService(RoamAccount account, String graphName) {
-        this.account = account;
-        this.graphName = graphName;
+    RoamGraphService(RoamApi api) {
+        this.api = api;
+    }
+
+    @Override
+    public boolean canSync(PodcastHighlight highlight) {
+        return highlight.getRoamBlock() == null || highlight.getRoamBlock().startsWith(api.getGraphName() + "/");
     }
 
     @Override
@@ -39,30 +41,20 @@ class RoamGraphService implements RoamService {
 
     @Override
     public String createBlockReference() {
-        return graphName + "/" + createUid();
-    }
-
-    @Override
-    public int getAccessDeniedMessage() {
-        return accessDeniedMessage;
+        return api.getGraphName() + "/" + createUid();
     }
 
     @Override
     public SyncResult syncHighlight(PodcastHighlight highlight) {
-        int separator = highlight.getRoamBlock().lastIndexOf('/');
-        String graph = highlight.getRoamBlock().substring(0, separator);
-        String uid = highlight.getRoamBlock().substring(separator + 1);
+        String uid = highlight.getRoamBlock().substring(highlight.getRoamBlock().lastIndexOf('/') + 1);
         try {
-            JSONArray actions = buildActions(highlight, graph, uid);
+            JSONArray actions = buildActions(highlight, uid);
             if (actions.length() > 0) {
-                account.write(graph, actions);
+                api.write(actions);
             }
             return SyncResult.SUCCESS;
         } catch (RoamException e) {
             Log.e(TAG, "Roam sync error", e);
-            if (e.getResult() == SyncResult.ACCESS_DENIED) {
-                accessDeniedMessage = e.getUserMessage();
-            }
             return e.getResult();
         } catch (JSONException e) {
             Log.e(TAG, "Roam sync error", e);
@@ -70,19 +62,18 @@ class RoamGraphService implements RoamService {
         }
     }
 
-    private JSONArray buildActions(PodcastHighlight highlight, String graph, String uid)
-            throws RoamException, JSONException {
+    private JSONArray buildActions(PodcastHighlight highlight, String uid) throws RoamException, JSONException {
         List<String> details = RoamSyncService.getDetails(highlight);
         JSONArray uids = new JSONArray().put(uid);
         for (int i = 0; i < details.size(); i++) {
             uids.put(getChildUid(uid, i));
         }
         uids.put(getChildUid(uid, NOTE_INDEX));
-        Map<String, String> existing = toMap(account.query(graph, QUERY_BLOCKS, uids));
+        Map<String, String> existing = toMap(api.query(QUERY_BLOCKS, uids));
 
         JSONArray actions = new JSONArray();
         if (!existing.containsKey(uid)) {
-            JSONObject location = parent(findOrCreateQuotesBlock(highlight, graph, actions));
+            JSONObject location = parent(findOrCreateQuotesBlock(highlight, actions));
             actions.put(create(location, uid, highlight.getText()));
         } else if (!highlight.getText().equals(existing.get(uid))) {
             actions.put(blockAction("update-block", uid, highlight.getText()));
@@ -106,10 +97,10 @@ class RoamGraphService implements RoamService {
         return actions;
     }
 
-    private String findOrCreateQuotesBlock(PodcastHighlight highlight, String graph, JSONArray actions)
+    private String findOrCreateQuotesBlock(PodcastHighlight highlight, JSONArray actions)
             throws RoamException, JSONException {
         String pageTitle = RoamSyncService.getPageTitle(highlight);
-        Map<String, String> pageBlocks = toMap(account.query(graph, QUERY_PAGE_BLOCKS, pageTitle));
+        Map<String, String> pageBlocks = toMap(api.query(QUERY_PAGE_BLOCKS, pageTitle));
         for (Map.Entry<String, String> block : pageBlocks.entrySet()) {
             if (RoamSyncService.QUOTES_BLOCK.equals(block.getValue().trim())) {
                 return block.getKey();

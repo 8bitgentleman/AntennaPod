@@ -31,12 +31,9 @@ class HighlightSyncer {
             if (readwiseReachable && highlight.getSyncedReadwise() == PodcastHighlight.SYNC_PENDING) {
                 readwiseReachable = syncToReadwise(highlight);
             }
-            if (roamReachable && highlight.getSyncedRoam() == PodcastHighlight.SYNC_PENDING) {
-                if (roam.canUpdate()) {
-                    roamReachable = updateInRoam(highlight);
-                } else if (highlight.getRoamBlock() == null) {
-                    roamReachable = appendToRoam(highlight);
-                }
+            if (roamReachable && highlight.getSyncedRoam() == PodcastHighlight.SYNC_PENDING
+                    && roam.canSync(highlight)) {
+                roamReachable = roam.canUpdate() ? updateInRoam(highlight) : appendToRoam(highlight);
             }
         }
     }
@@ -75,7 +72,7 @@ class HighlightSyncer {
         } else if (result == SyncResult.RETRY) {
             retryNeeded = true;
         } else if (result == SyncResult.ACCESS_DENIED) {
-            failureMessages.add(roam.getAccessDeniedMessage());
+            failureMessages.add(R.string.roam_token_invalid_dialog);
         } else {
             DBWriter.updatePodcastHighlightRoamSyncStatus(highlight.getId(), PodcastHighlight.SYNC_ERROR).get();
             failureMessages.add(R.string.capture_error_roam_toast);
@@ -93,7 +90,7 @@ class HighlightSyncer {
             if (result == SyncResult.RETRY) {
                 retryNeeded = true;
             } else {
-                failureMessages.add(roam.getAccessDeniedMessage());
+                failureMessages.add(R.string.roam_token_invalid_dialog);
             }
         } else {
             failureMessages.add(result == SyncResult.UNKNOWN
