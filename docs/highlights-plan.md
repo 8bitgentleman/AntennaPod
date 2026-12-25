@@ -7,8 +7,8 @@ What is left to build for podcast highlights in this fork, in order. Update the 
 | 1 | Full backup and restore, including app settings | Done | Quick check on the phone |
 | 2 | One-tap capture with automatic sync | Done, phone check open | Sound, notification button and battery |
 | 3 | Restore the speech library with a download script | Waiting for access to Hugging Face | No |
-| 4 | Roam sign-in and graph picker | Planned | One real sign-in |
-| 5 | Send edits and deletions to Roam | Planned, needs 4 | No |
+| 4 | Roam sign-in and graph picker | Done, real sign-in open | One real sign-in |
+| 5 | Send edits and deletions to Roam | Edits done with step 4, deletions planned | No |
 | 6 | Highlight page, search and stars | Planned | Look and feel |
 | 7 | Passages that start and end at pauses | Planned | Listening check |
 | 8 | Compare speech models | Planned, needs 3 | Google's built-in model only runs on the phone |
@@ -35,15 +35,17 @@ The panel for choosing the length and editing before saving stays available.
 
 ## 4 and 5. Roam sign-in
 
-Parity signs in with the Roam email and password, lists the graphs of the account and stores an encrypted session.
-AntennaPod asks for an API token and a graph name, and can only add text.
+The sign-in is ported from Parity. Settings → Integrations → Roam account asks for the Roam email and password.
 
-- Port the sign-in, the encrypted session and the graph list from Parity's `data/roam`. The code has to be rewritten in Java.
-- If the account has one graph, select it. If it has several, show a list.
-- The password is used for one request and never stored.
-- Keep the API token as an alternative. It can only add to one graph, while a sign-in gives access to the whole account.
+- An account with one graph uses it right away. With several graphs, a list is shown.
+- The password is used for one request and never stored. The session is encrypted on the phone and not part of any backup.
+- Every highlight gets a known block id. Retries cannot create duplicates, and later edits change the same block.
+- Editing a highlight on the phone replaces its text in Roam, including changes made there by hand.
+- Highlights sent with an API token have no known block, so their later edits stay on the phone.
+- The API token stays available. It can only add to one graph, while a sign-in gives access to the whole account.
 - The sign-in uses the interface of Roam's own web app, which is not documented for other apps and can change.
-- Give each highlight a known block id, so that edits and deletions can be sent and retries cannot create duplicates.
+
+Open: deleting a highlight on the phone leaves it in Roam and Readwise.
 
 ## Handoff
 

@@ -12,11 +12,11 @@ import java.util.concurrent.ExecutionException;
 
 class HighlightSyncer {
     private final ReadwiseSyncService readwise;
-    private final RoamSyncService roam;
+    private final RoamService roam;
     private final Set<Integer> failureMessages = new LinkedHashSet<>();
     private boolean retryNeeded = false;
 
-    HighlightSyncer(@Nullable ReadwiseSyncService readwise, @Nullable RoamSyncService roam) {
+    HighlightSyncer(@Nullable ReadwiseSyncService readwise, @Nullable RoamService roam) {
         this.readwise = readwise;
         this.roam = roam;
     }
@@ -32,7 +32,11 @@ class HighlightSyncer {
                 readwiseReachable = syncToReadwise(highlight);
             }
             if (roamReachable && highlight.getSyncedRoam() == PodcastHighlight.SYNC_PENDING) {
-                roamReachable = syncToRoam(highlight);
+                if (roam.canUpdate()) {
+                    roamReachable = updateInRoam(highlight);
+                } else if (highlight.getRoamBlock() == null) {
+                    roamReachable = appendToRoam(highlight);
+                }
             }
         }
     }
@@ -60,7 +64,26 @@ class HighlightSyncer {
         return result != SyncResult.RETRY && result != SyncResult.ACCESS_DENIED;
     }
 
-    private boolean syncToRoam(PodcastHighlight highlight) throws ExecutionException, InterruptedException {
+    private boolean updateInRoam(PodcastHighlight highlight) throws ExecutionException, InterruptedException {
+        if (highlight.getRoamBlock() == null) {
+            highlight.setRoamBlock(roam.createBlockReference());
+            DBWriter.setPodcastHighlightRoamBlock(highlight.getId(), highlight.getRoamBlock()).get();
+        }
+        SyncResult result = roam.syncHighlight(highlight);
+        if (result == SyncResult.SUCCESS) {
+            DBWriter.setPodcastHighlightRoamSyncedIfUnchanged(highlight).get();
+        } else if (result == SyncResult.RETRY) {
+            retryNeeded = true;
+        } else if (result == SyncResult.ACCESS_DENIED) {
+            failureMessages.add(roam.getAccessDeniedMessage());
+        } else {
+            DBWriter.updatePodcastHighlightRoamSyncStatus(highlight.getId(), PodcastHighlight.SYNC_ERROR).get();
+            failureMessages.add(R.string.capture_error_roam_toast);
+        }
+        return result != SyncResult.RETRY && result != SyncResult.ACCESS_DENIED;
+    }
+
+    private boolean appendToRoam(PodcastHighlight highlight) throws ExecutionException, InterruptedException {
         DBWriter.updatePodcastHighlightRoamSyncStatus(highlight.getId(), PodcastHighlight.SYNC_ERROR).get();
         SyncResult result = roam.syncHighlight(highlight);
         if (result == SyncResult.SUCCESS) {
@@ -70,7 +93,7 @@ class HighlightSyncer {
             if (result == SyncResult.RETRY) {
                 retryNeeded = true;
             } else {
-                failureMessages.add(R.string.roam_token_invalid_dialog);
+                failureMessages.add(roam.getAccessDeniedMessage());
             }
         } else {
             failureMessages.add(result == SyncResult.UNKNOWN

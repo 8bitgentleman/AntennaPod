@@ -17,6 +17,11 @@
     <PreferenceCategory android:title="@string/pref_roam_category_title">
 
         <Preference
+            android:key="pref_roam_account"
+            android:title="@string/pref_roam_account_title"
+            android:summary="@string/pref_roam_account_sum" />
+
+        <Preference
             android:key="pref_roam_graph"
             android:title="@string/pref_roam_graph_title"
             android:summary="@string/pref_roam_graph_sum" />

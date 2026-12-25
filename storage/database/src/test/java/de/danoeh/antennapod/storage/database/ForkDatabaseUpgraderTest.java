@@ -102,6 +102,21 @@ public class ForkDatabaseUpgraderTest {
     }
 
     @Test
+    public void testEditRequeuesRoamWhenBlockIsKnown() throws Exception {
+        PodcastHighlight highlight = createHighlight();
+        highlight.setSyncedRoam(PodcastHighlight.SYNC_SYNCED);
+        highlight.setRoamBlock("graph/uid");
+        DBWriter.savePodcastHighlight(highlight).get();
+        DBWriter.updatePodcastHighlightTextAndNote(highlight.getId(), "edited", "").get();
+        assertStatus(highlight.getId(), PodcastHighlight.SYNC_NOT_REQUESTED, PodcastHighlight.SYNC_PENDING);
+        DBWriter.setPodcastHighlightRoamSyncedIfUnchanged(highlight).get();
+        assertStatus(highlight.getId(), PodcastHighlight.SYNC_NOT_REQUESTED, PodcastHighlight.SYNC_PENDING);
+        DBWriter.setPodcastHighlightRoamSyncedIfUnchanged(
+                DBReader.getPodcastHighlight(highlight.getId())).get();
+        assertStatus(highlight.getId(), PodcastHighlight.SYNC_NOT_REQUESTED, PodcastHighlight.SYNC_SYNCED);
+    }
+
+    @Test
     public void testEditDuringReadwiseSyncStaysPending() throws Exception {
         PodcastHighlight highlight = createHighlight();
         highlight.setSyncedReadwise(PodcastHighlight.SYNC_PENDING);
@@ -130,6 +145,8 @@ public class ForkDatabaseUpgraderTest {
             String highlights = "ALTER TABLE " + PodDBAdapter.TABLE_NAME_PODCAST_HIGHLIGHTS + " DROP COLUMN ";
             db.execSQL(highlights + PodDBAdapter.KEY_START_POSITION_SEC);
             db.execSQL(highlights + PodDBAdapter.KEY_READWISE_ID);
+            db.execSQL(highlights + PodDBAdapter.KEY_TEXT_STATUS);
+            db.execSQL(highlights + PodDBAdapter.KEY_ROAM_BLOCK);
             if (version < 3140000) {
                 db.execSQL(highlights + PodDBAdapter.KEY_SYNCED_ROAM);
             }

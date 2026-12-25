@@ -1054,6 +1054,30 @@ public class DBWriter {
         });
     }
 
+    public static Future<?> setPodcastHighlightRoamSyncedIfUnchanged(PodcastHighlight highlight) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightRoamSyncedIfUnchanged(highlight);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> setPodcastHighlightRoamBlock(long id, String roamBlock) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightRoamBlock(id, roamBlock);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
     public static Future<?> updatePodcastHighlightTextAndNote(long id, String text, String note) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();

@@ -8,7 +8,7 @@ import de.danoeh.antennapod.model.feed.PodcastHighlight;
 
 class ForkDatabaseUpgrader {
     private static final int FORK_VERSION_FACTOR = 100;
-    private static final int FORK_REVISION = 2;
+    private static final int FORK_REVISION = 3;
     private static final int LOWEST_FORK_VERSION = 100000000;
     private static final int FIRST_LEGACY_FORK_VERSION = 3120000;
     private static final int LAST_LEGACY_FORK_VERSION = 3140000;
@@ -58,6 +58,7 @@ class ForkDatabaseUpgrader {
                 "INTEGER DEFAULT 0");
         addColumnIfMissing(db, PodDBAdapter.TABLE_NAME_PODCAST_HIGHLIGHTS, PodDBAdapter.KEY_TEXT_STATUS,
                 "INTEGER DEFAULT " + PodcastHighlight.TEXT_READY);
+        addColumnIfMissing(db, PodDBAdapter.TABLE_NAME_PODCAST_HIGHLIGHTS, PodDBAdapter.KEY_ROAM_BLOCK, "TEXT");
         if (addColumnIfMissing(db, PodDBAdapter.TABLE_NAME_PODCAST_HIGHLIGHTS, PodDBAdapter.KEY_START_POSITION_SEC,
                 "INTEGER DEFAULT " + PodcastHighlight.START_POSITION_UNKNOWN)) {
             migrateLegacySyncStatus(db);

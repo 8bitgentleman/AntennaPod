@@ -10,6 +10,7 @@ import de.danoeh.antennapod.R;
 import de.danoeh.antennapod.feature.highlight.HighlightSyncWorker;
 import de.danoeh.antennapod.feature.highlight.ReadwisePreferences;
 import de.danoeh.antennapod.feature.highlight.ReadwiseSyncService;
+import de.danoeh.antennapod.feature.highlight.RoamAccountDialog;
 import de.danoeh.antennapod.feature.highlight.RoamPreferences;
 import de.danoeh.antennapod.feature.highlight.SyncResult;
 import de.danoeh.antennapod.ui.preferences.screen.AnimatedPreferenceFragment;
@@ -30,6 +31,7 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
     @Override
     public void onStart() {
         super.onStart();
+        updateRoamSummaries();
         ((PreferenceActivity) getActivity()).getSupportActionBar()
                 .setTitle(R.string.pref_screen_integrations_title);
     }
@@ -41,6 +43,12 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
         });
         findPreference("pref_readwise_validate").setOnPreferenceClickListener(preference -> {
             validateToken();
+            return true;
+        });
+        getParentFragmentManager().setFragmentResultListener(RoamAccountDialog.TAG, this,
+                (requestKey, result) -> updateRoamSummaries());
+        findPreference("pref_roam_account").setOnPreferenceClickListener(preference -> {
+            showRoamAccountDialog();
             return true;
         });
         findPreference("pref_roam_graph").setOnPreferenceClickListener(preference -> {
@@ -71,6 +79,33 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
                 .show();
     }
 
+    private void updateRoamSummaries() {
+        String account = RoamPreferences.getAccount();
+        findPreference("pref_roam_account").setSummary(account == null ? getString(R.string.pref_roam_account_sum)
+                : RoamPreferences.isSessionExpired() ? getString(R.string.pref_roam_account_expired_sum) : account);
+        String graph = RoamPreferences.getGraphName();
+        findPreference("pref_roam_graph").setSummary(graph == null || graph.isEmpty()
+                ? getString(R.string.pref_roam_graph_sum) : graph);
+    }
+
+    private void showRoamAccountDialog() {
+        if (RoamPreferences.getAccount() == null || RoamPreferences.isSessionExpired()) {
+            new RoamAccountDialog().show(getParentFragmentManager(), RoamAccountDialog.TAG);
+            return;
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.pref_roam_account_title)
+                .setMessage(RoamPreferences.getAccount())
+                .setPositiveButton(R.string.roam_choose_graph_title, (dialog, which) ->
+                        new RoamAccountDialog().show(getParentFragmentManager(), RoamAccountDialog.TAG))
+                .setNeutralButton(R.string.roam_sign_out_label, (dialog, which) -> {
+                    RoamAccountDialog.signOut(requireContext());
+                    updateRoamSummaries();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private void showRoamGraphDialog() {
         EditText editText = new EditText(requireContext());
         String current = RoamPreferences.getGraphName();
@@ -83,6 +118,7 @@ public class IntegrationsPreferencesFragment extends AnimatedPreferenceFragment 
                 .setView(editText)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     RoamPreferences.setGraphName(editText.getText().toString().trim());
+                    updateRoamSummaries();
                     HighlightSyncWorker.enqueue(requireContext());
                 })
                 .setNegativeButton(android.R.string.cancel, null)

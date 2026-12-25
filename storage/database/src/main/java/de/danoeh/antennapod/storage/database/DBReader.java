@@ -899,6 +899,7 @@ public final class DBReader {
                 feedItemId, podcastName, episodeTitle, episodeUrl, coverImageUrl, text, note, positionSec, capturedAt);
         highlight.setId(cursor.getLong(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_ID)));
         highlight.setTextStatus(cursor.getInt(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_TEXT_STATUS)));
+        highlight.setRoamBlock(cursor.getString(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_ROAM_BLOCK)));
         highlight.setSyncedReadwise(syncedReadwise);
         highlight.setSyncedRoam(syncedRoam);
         highlight.setReadwiseId(cursor.getLong(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_READWISE_ID)));

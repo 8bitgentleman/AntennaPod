@@ -149,7 +149,8 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
         }
         String previousNote = highlight.getNote() != null ? highlight.getNote() : "";
         boolean changed = !text.equals(highlight.getText()) || !note.equals(previousNote);
-        boolean roamOutdated = changed && highlight.getSyncedRoam() == PodcastHighlight.SYNC_SYNCED;
+        boolean roamOutdated = changed && highlight.getSyncedRoam() == PodcastHighlight.SYNC_SYNCED
+                && highlight.getRoamBlock() == null;
         long id = highlight.getId();
         Context appContext = requireContext().getApplicationContext();
         writeAndDismiss(() -> {

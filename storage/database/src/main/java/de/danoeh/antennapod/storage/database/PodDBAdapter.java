@@ -139,6 +139,7 @@ public class PodDBAdapter {
     public static final String KEY_HIGHLIGHT_TEXT = "text";
     public static final String KEY_HIGHLIGHT_NOTE = "note";
     public static final String KEY_TEXT_STATUS = "text_status";
+    public static final String KEY_ROAM_BLOCK = "roam_block";
     public static final String KEY_POSITION_SEC = "position_sec";
     public static final String KEY_START_POSITION_SEC = "start_position_sec";
     public static final String KEY_READWISE_ID = "readwise_id";
@@ -1591,6 +1592,7 @@ public class PodDBAdapter {
         values.put(KEY_SYNCED_READWISE, highlight.getSyncedReadwise());
         values.put(KEY_READWISE_ID, highlight.getReadwiseId());
         values.put(KEY_SYNCED_ROAM, highlight.getSyncedRoam());
+        values.put(KEY_ROAM_BLOCK, highlight.getRoamBlock());
         long id = db.insert(TABLE_NAME_PODCAST_HIGHLIGHTS, null, values);
         highlight.setId(id);
     }
@@ -1618,8 +1620,16 @@ public class PodDBAdapter {
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, readwiseId, KEY_ID + "=?",
                 new String[]{String.valueOf(highlight.getId())});
 
+        setPodcastHighlightSyncedIfUnchanged(highlight, KEY_SYNCED_READWISE);
+    }
+
+    public void setPodcastHighlightRoamSyncedIfUnchanged(PodcastHighlight highlight) {
+        setPodcastHighlightSyncedIfUnchanged(highlight, KEY_SYNCED_ROAM);
+    }
+
+    private void setPodcastHighlightSyncedIfUnchanged(PodcastHighlight highlight, String statusColumn) {
         ContentValues values = new ContentValues();
-        values.put(KEY_SYNCED_READWISE, PodcastHighlight.SYNC_SYNCED);
+        values.put(statusColumn, PodcastHighlight.SYNC_SYNCED);
         String note = highlight.getNote() == null ? "" : highlight.getNote();
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values,
                 KEY_ID + "=? AND " + KEY_HIGHLIGHT_TEXT + "=? AND IFNULL(" + KEY_HIGHLIGHT_NOTE + ", '')=?",
@@ -1633,12 +1643,22 @@ public class PodDBAdapter {
                 new String[]{String.valueOf(id)});
     }
 
+    public void setPodcastHighlightRoamBlock(long id, String roamBlock) {
+        ContentValues values = new ContentValues();
+        values.put(KEY_ROAM_BLOCK, roamBlock);
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
+                new String[]{String.valueOf(id)});
+    }
+
     public void updatePodcastHighlightTextAndNote(long id, String text, String note) {
         db.execSQL("UPDATE " + TABLE_NAME_PODCAST_HIGHLIGHTS
                 + " SET " + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_HIGHLIGHT_NOTE + "=?, "
                 + KEY_TEXT_STATUS + "=" + PodcastHighlight.TEXT_READY + ", "
                 + KEY_SYNCED_READWISE + "=CASE WHEN " + KEY_SYNCED_READWISE + "="
                 + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + PodcastHighlight.SYNC_NOT_REQUESTED
+                + " ELSE " + PodcastHighlight.SYNC_PENDING + " END, "
+                + KEY_SYNCED_ROAM + "=CASE WHEN " + KEY_ROAM_BLOCK + " IS NULL OR " + KEY_SYNCED_ROAM + "="
+                + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + KEY_SYNCED_ROAM
                 + " ELSE " + PodcastHighlight.SYNC_PENDING + " END"
                 + " WHERE " + KEY_ID + "=?", new Object[]{text, note, id});
     }

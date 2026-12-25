@@ -28,6 +28,7 @@ public class PodcastHighlight {
     private long readwiseId;
     private int startPositionSec = START_POSITION_UNKNOWN;
     private int textStatus = TEXT_READY;
+    private String roamBlock;
     private int syncedReadwise;
     private int syncedRoam;
 
@@ -129,6 +130,14 @@ public class PodcastHighlight {
 
     public void setTextStatus(int textStatus) {
         this.textStatus = textStatus;
+    }
+
+    public String getRoamBlock() {
+        return roamBlock;
+    }
+
+    public void setRoamBlock(String roamBlock) {
+        this.roamBlock = roamBlock;
     }
 
     public int getStartPositionSec() {

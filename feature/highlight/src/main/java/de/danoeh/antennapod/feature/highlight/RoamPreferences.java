@@ -16,6 +16,8 @@ public abstract class RoamPreferences {
             "de.danoeh.antennapod.feature.highlight.roam_initialized_pages";
     private static final String PREF_INITIALIZED_GRAPH_PAGES =
             "de.danoeh.antennapod.feature.highlight.roam_initialized_graph_pages";
+    private static final String PREF_ACCOUNT = "de.danoeh.antennapod.feature.highlight.roam_account";
+    private static final String PREF_SESSION_EXPIRED = "de.danoeh.antennapod.feature.highlight.roam_session_expired";
     private static final Pattern GRAPH_URL = Pattern.compile("#/(?:app|offline)/([^/?]+)");
 
     private static SharedPreferences prefs;
@@ -50,7 +52,23 @@ public abstract class RoamPreferences {
     public static boolean isConfigured() {
         String token = getApiToken();
         String graph = getGraphName();
-        return token != null && !token.isEmpty() && graph != null && !graph.isEmpty();
+        return (getAccount() != null || (token != null && !token.isEmpty())) && graph != null && !graph.isEmpty();
+    }
+
+    public static String getAccount() {
+        return prefs.getString(PREF_ACCOUNT, null);
+    }
+
+    static void setAccount(String email) {
+        prefs.edit().putString(PREF_ACCOUNT, email).remove(PREF_SESSION_EXPIRED).apply();
+    }
+
+    public static boolean isSessionExpired() {
+        return prefs.getBoolean(PREF_SESSION_EXPIRED, false);
+    }
+
+    static void setSessionExpired() {
+        prefs.edit().putBoolean(PREF_SESSION_EXPIRED, true).apply();
     }
 
     static String normalizeGraphName(String input) {
