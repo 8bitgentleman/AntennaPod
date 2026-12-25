@@ -39,17 +39,32 @@ public class ModelDownloadManager {
     private static final int MAX_RETRIES = 3;
     public static final String MODEL_DIR = "moonshine_models";
 
-    // HuggingFace repos for Sherpa-ONNX Moonshine int8 models
+    // HuggingFace repos for Sherpa-ONNX int8 models
     private static final String TINY_BASE_URL =
             "https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8/resolve/main/";
     private static final String BASE_BASE_URL =
             "https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-base-en-int8/resolve/main/";
+    private static final String PARAKEET_BASE_URL =
+            "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/main/";
 
-    private static final String[] MODEL_FILES = {
+    private static final String[] MODELS = {
+            WhisperPreferences.MODEL_PARAKEET,
+            WhisperPreferences.MODEL_BASE,
+            WhisperPreferences.MODEL_TINY
+    };
+
+    private static final String[] MOONSHINE_FILES = {
             "preprocess.onnx",
             "encode.int8.onnx",
             "uncached_decode.int8.onnx",
             "cached_decode.int8.onnx",
+            "tokens.txt"
+    };
+
+    private static final String[] PARAKEET_FILES = {
+            "encoder.int8.onnx",
+            "decoder.int8.onnx",
+            "joiner.int8.onnx",
             "tokens.txt"
     };
 
@@ -68,6 +83,21 @@ public class ModelDownloadManager {
         }
     }
 
+    private static String[] getModelFiles(String model) {
+        return WhisperPreferences.MODEL_PARAKEET.equals(model) ? PARAKEET_FILES : MOONSHINE_FILES;
+    }
+
+    private static String getBaseUrl(String model) {
+        switch (model) {
+            case WhisperPreferences.MODEL_PARAKEET:
+                return PARAKEET_BASE_URL;
+            case WhisperPreferences.MODEL_TINY:
+                return TINY_BASE_URL;
+            default:
+                return BASE_BASE_URL;
+        }
+    }
+
     public static File getModelDir(Context context, String model) {
         return new File(new File(context.getFilesDir(), MODEL_DIR), model);
     }
@@ -77,7 +107,7 @@ public class ModelDownloadManager {
         if (!dir.isDirectory()) {
             return false;
         }
-        for (String filename : MODEL_FILES) {
+        for (String filename : getModelFiles(model)) {
             File f = new File(dir, filename);
             if (!f.exists()) {
                 return false;
@@ -88,19 +118,21 @@ public class ModelDownloadManager {
 
     static File findInstalledModelDir(Context context) {
         String selected = WhisperPreferences.getWhisperModel();
-        String other = WhisperPreferences.MODEL_TINY.equals(selected)
-                ? WhisperPreferences.MODEL_BASE : WhisperPreferences.MODEL_TINY;
         if (isModelDownloaded(context, selected)) {
             return getModelDir(context, selected);
         }
-        return isModelDownloaded(context, other) ? getModelDir(context, other) : null;
+        for (String model : MODELS) {
+            if (isModelDownloaded(context, model)) {
+                return getModelDir(context, model);
+            }
+        }
+        return null;
     }
 
     public static void downloadModel(Context context, String model) {
-        String baseUrl = WhisperPreferences.MODEL_TINY.equals(model) ? TINY_BASE_URL : BASE_BASE_URL;
         Data inputData = new Data.Builder()
                 .putString(KEY_MODEL, model)
-                .putString(KEY_BASE_URL, baseUrl)
+                .putString(KEY_BASE_URL, getBaseUrl(model))
                 .build();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(ModelDownloadWorker.class)
                 .addTag(WORK_TAG)
@@ -175,7 +207,7 @@ public class ModelDownloadManager {
                     throw new IOException("Unable to create " + partialDir);
                 }
                 OkHttpClient client = new OkHttpClient();
-                for (String filename : MODEL_FILES) {
+                for (String filename : getModelFiles(model)) {
                     download(client, baseUrl + filename, new File(partialDir, filename));
                 }
                 deleteDirectory(dir);

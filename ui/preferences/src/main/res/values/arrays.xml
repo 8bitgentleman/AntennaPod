@@ -287,11 +287,13 @@
     </string-array>
 
     <string-array name="whisper_model_entries">
-        <item>Tiny (~50 MB)</item>
-        <item>Base (~200 MB, default)</item>
+        <item>Tiny (~125 MB)</item>
+        <item>Base (~290 MB, default)</item>
+        <item>Parakeet (~670 MB, most accurate)</item>
     </string-array>
     <string-array name="whisper_model_values">
         <item>tiny</item>
         <item>base</item>
+        <item>parakeet</item>
     </string-array>
 </resources>

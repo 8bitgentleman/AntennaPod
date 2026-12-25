@@ -36,17 +36,17 @@ public class SpeechProcessingTest {
 
     @Test
     public void testShortClipIsOneChunk() {
-        assertEquals(Collections.singletonList(28 * RATE),
-                SpeechChunker.findChunkEnds(new short[28 * RATE], RATE));
+        assertEquals(Collections.singletonList(20 * RATE),
+                SpeechChunker.findChunkEnds(new short[20 * RATE], RATE));
     }
 
     @Test
     public void testClipIsSplitAtPause() {
         short[] samples = new short[60 * RATE];
         Arrays.fill(samples, (short) 1000);
-        Arrays.fill(samples, 22 * RATE, 22 * RATE + RATE / 2, (short) 0);
+        Arrays.fill(samples, 15 * RATE, 15 * RATE + RATE / 2, (short) 0);
         int firstEnd = SpeechChunker.findChunkEnds(samples, RATE).get(0);
-        assertTrue(firstEnd >= 22 * RATE && firstEnd <= 22 * RATE + RATE / 2);
+        assertTrue(firstEnd >= 15 * RATE && firstEnd <= 15 * RATE + RATE / 2);
     }
 
     @Test

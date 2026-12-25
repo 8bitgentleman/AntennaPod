@@ -79,6 +79,12 @@
         license="Apache 2.0"
         licenseText="LICENSE_OKHTTP.txt" />
     <library
+        name="Parakeet Ultra"
+        author="Moondream, NVIDIA"
+        website="https://huggingface.co/moondream/parakeet-ultra"
+        license="CC BY 4.0"
+        licenseText="LICENSE_PARAKEET.txt" />
+    <library
         name="RecyclerViewSwipeDecorator"
         author="Paolo Montalto"
         website="https://github.com/xabaras/RecyclerViewSwipeDecorator"
@@ -102,6 +108,12 @@
         website="https://github.com/ByteHamster/SearchPreference"
         license="MIT"
         licenseText="LICENSE_SEARCHPREFERENCE.txt" />
+    <library
+        name="sherpa-onnx"
+        author="k2-fsa"
+        website="https://github.com/k2-fsa/sherpa-onnx"
+        license="Apache 2.0"
+        licenseText="LICENSE_APACHE-2.0.txt" />
     <library
         name="StackBlur"
         author="Enrique López Mañas"

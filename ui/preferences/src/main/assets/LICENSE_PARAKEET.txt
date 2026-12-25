@@ -1,0 +1,10 @@
+Parakeet Ultra by Moondream (https://huggingface.co/moondream/parakeet-ultra),
+based on parakeet-tdt-0.6b-v3 by NVIDIA (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
+
+Changes: converted to ONNX and reduced to 8-bit precision by the sherpa-onnx project.
+
+Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
+The full license text is available at https://creativecommons.org/licenses/by/4.0/legalcode
+
+The model is provided as is and without warranties of any kind.
+Neither Moondream nor NVIDIA endorses this app.

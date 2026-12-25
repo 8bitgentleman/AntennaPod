@@ -12,6 +12,7 @@ public abstract class WhisperPreferences {
 
     public static final String MODEL_TINY = "tiny";
     public static final String MODEL_BASE = "base";
+    public static final String MODEL_PARAKEET = "parakeet";
 
     public static final int DEFAULT_LOOKBACK_SEC = 60;
     public static final int MIN_LOOKBACK_SEC = 15;

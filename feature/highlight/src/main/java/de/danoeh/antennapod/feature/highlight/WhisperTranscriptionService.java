@@ -7,6 +7,7 @@ import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizer;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OfflineStream;
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig;
 
 import java.io.File;
 
@@ -23,7 +24,7 @@ public class WhisperTranscriptionService {
     public synchronized String transcribe(AudioClip clip, File modelDir) {
         try {
             if (recognizer == null) {
-                recognizer = buildRecognizer(modelDir.getAbsolutePath());
+                recognizer = buildRecognizer(modelDir);
             }
             StringBuilder text = new StringBuilder();
             int start = 0;
@@ -68,20 +69,36 @@ public class WhisperTranscriptionService {
         }
     }
 
-    private OfflineRecognizer buildRecognizer(String modelDirPath) {
-        OfflineMoonshineModelConfig moonshine = new OfflineMoonshineModelConfig();
-        moonshine.setPreprocessor(modelDirPath + "/preprocess.onnx");
-        moonshine.setEncoder(modelDirPath + "/encode.int8.onnx");
-        moonshine.setUncachedDecoder(modelDirPath + "/uncached_decode.int8.onnx");
-        moonshine.setCachedDecoder(modelDirPath + "/cached_decode.int8.onnx");
-
+    private static OfflineRecognizer buildRecognizer(File modelDir) {
         OfflineModelConfig modelConfig = new OfflineModelConfig();
-        modelConfig.setMoonshine(moonshine);
-        modelConfig.setTokens(modelDirPath + "/tokens.txt");
+        if (WhisperPreferences.MODEL_PARAKEET.equals(modelDir.getName())) {
+            modelConfig.setTransducer(buildParakeetConfig(modelDir));
+            modelConfig.setModelType("nemo_transducer");
+        } else {
+            modelConfig.setMoonshine(buildMoonshineConfig(modelDir));
+        }
+        modelConfig.setTokens(modelDir + "/tokens.txt");
         modelConfig.setNumThreads(4);
 
         OfflineRecognizerConfig config = new OfflineRecognizerConfig();
         config.setModelConfig(modelConfig);
         return new OfflineRecognizer(null, config);
+    }
+
+    private static OfflineTransducerModelConfig buildParakeetConfig(File modelDir) {
+        OfflineTransducerModelConfig parakeet = new OfflineTransducerModelConfig();
+        parakeet.setEncoder(modelDir + "/encoder.int8.onnx");
+        parakeet.setDecoder(modelDir + "/decoder.int8.onnx");
+        parakeet.setJoiner(modelDir + "/joiner.int8.onnx");
+        return parakeet;
+    }
+
+    private static OfflineMoonshineModelConfig buildMoonshineConfig(File modelDir) {
+        OfflineMoonshineModelConfig moonshine = new OfflineMoonshineModelConfig();
+        moonshine.setPreprocessor(modelDir + "/preprocess.onnx");
+        moonshine.setEncoder(modelDir + "/encode.int8.onnx");
+        moonshine.setUncachedDecoder(modelDir + "/uncached_decode.int8.onnx");
+        moonshine.setCachedDecoder(modelDir + "/cached_decode.int8.onnx");
+        return moonshine;
     }
 }

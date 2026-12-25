@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 abstract class SpeechChunker {
-    static final int MAX_CHUNK_SEC = 28;
+    static final int MAX_CHUNK_SEC = 20;
     private static final int SEARCH_WINDOW_SEC = 10;
     private static final int MIN_REMAINDER_SEC = 5;
     private static final int FRAMES_PER_SEC = 10;
