@@ -37,6 +37,7 @@ import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedItemFilter;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
+import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.model.download.DownloadResult;
 import de.danoeh.antennapod.model.feed.SortOrder;
 import de.danoeh.antennapod.storage.database.mapper.FeedItemFilterQuery;
@@ -55,7 +56,8 @@ public class PodDBAdapter {
 
     private static final String TAG = "PodDBAdapter";
     public static final String DATABASE_NAME = "Antennapod.db";
-    public static final int VERSION = 3140000;
+    public static final int UPSTREAM_VERSION = 3110000;
+    public static final int VERSION = ForkDatabaseUpgrader.toForkVersion(UPSTREAM_VERSION);
 
     /**
      * Maximum number of arguments for IN-operator.
@@ -137,6 +139,8 @@ public class PodDBAdapter {
     public static final String KEY_HIGHLIGHT_TEXT = "text";
     public static final String KEY_HIGHLIGHT_NOTE = "note";
     public static final String KEY_POSITION_SEC = "position_sec";
+    public static final String KEY_START_POSITION_SEC = "start_position_sec";
+    public static final String KEY_READWISE_ID = "readwise_id";
     public static final String KEY_CAPTURED_AT = "captured_at";
     public static final String KEY_SYNCED_READWISE = "synced_readwise";
     public static final String KEY_SYNCED_ROAM = "synced_roam";
@@ -192,8 +196,7 @@ public class PodDBAdapter {
             + KEY_FEED_SKIP_ENDING + " INTEGER DEFAULT 0,"
             + KEY_EPISODE_NOTIFICATION + " INTEGER DEFAULT 0,"
             + KEY_STATE + " INTEGER DEFAULT " + Feed.STATE_SUBSCRIBED + ","
-            + KEY_NEW_EPISODES_ACTION + " INTEGER DEFAULT 0,"
-            + KEY_FEED_PRIORITY + " INTEGER DEFAULT " + FeedPreferences.DEFAULT_PRIORITY + ")";
+            + KEY_NEW_EPISODES_ACTION + " INTEGER DEFAULT 0)";
 
     private static final String CREATE_TABLE_FEED_ITEMS = "CREATE TABLE "
             + TABLE_NAME_FEED_ITEMS + " (" + TABLE_PRIMARY_KEY
@@ -264,21 +267,6 @@ public class PodDBAdapter {
     static final String CREATE_TABLE_FAVORITES = "CREATE TABLE "
             + TABLE_NAME_FAVORITES + "(" + KEY_ID + " INTEGER PRIMARY KEY,"
             + KEY_FEEDITEM + " INTEGER," + KEY_FEED + " INTEGER)";
-
-    static final String CREATE_TABLE_PODCAST_HIGHLIGHTS = "CREATE TABLE "
-            + TABLE_NAME_PODCAST_HIGHLIGHTS + " ("
-            + TABLE_PRIMARY_KEY
-            + KEY_HIGHLIGHT_FEED_ITEM_ID + " INTEGER NOT NULL,"
-            + KEY_PODCAST_NAME + " TEXT,"
-            + KEY_EPISODE_TITLE + " TEXT,"
-            + KEY_EPISODE_URL + " TEXT,"
-            + KEY_HIGHLIGHT_IMAGE_URL + " TEXT,"
-            + KEY_HIGHLIGHT_TEXT + " TEXT NOT NULL,"
-            + KEY_HIGHLIGHT_NOTE + " TEXT,"
-            + KEY_POSITION_SEC + " INTEGER NOT NULL,"
-            + KEY_CAPTURED_AT + " INTEGER NOT NULL,"
-            + KEY_SYNCED_READWISE + " INTEGER DEFAULT 0,"
-            + KEY_SYNCED_ROAM + " INTEGER DEFAULT 0)";
 
     /**
      * All the tables in the database
@@ -1586,8 +1574,8 @@ public class PodDBAdapter {
         db.insert(table, null, values);
     }
 
-    public void insertPodcastHighlight(de.danoeh.antennapod.model.feed.PodcastHighlight highlight) {
-        android.content.ContentValues values = new android.content.ContentValues();
+    public void insertPodcastHighlight(PodcastHighlight highlight) {
+        ContentValues values = new ContentValues();
         values.put(KEY_HIGHLIGHT_FEED_ITEM_ID, highlight.getFeedItemId());
         values.put(KEY_PODCAST_NAME, highlight.getPodcastName());
         values.put(KEY_EPISODE_TITLE, highlight.getEpisodeTitle());
@@ -1596,8 +1584,10 @@ public class PodDBAdapter {
         values.put(KEY_HIGHLIGHT_TEXT, highlight.getText());
         values.put(KEY_HIGHLIGHT_NOTE, highlight.getNote());
         values.put(KEY_POSITION_SEC, highlight.getPositionSec());
+        values.put(KEY_START_POSITION_SEC, highlight.getStartPositionSec());
         values.put(KEY_CAPTURED_AT, highlight.getCapturedAt());
         values.put(KEY_SYNCED_READWISE, highlight.getSyncedReadwise());
+        values.put(KEY_READWISE_ID, highlight.getReadwiseId());
         values.put(KEY_SYNCED_ROAM, highlight.getSyncedRoam());
         long id = db.insert(TABLE_NAME_PODCAST_HIGHLIGHTS, null, values);
         highlight.setId(id);
@@ -1614,27 +1604,40 @@ public class PodDBAdapter {
     }
 
     public void updatePodcastHighlightSyncStatus(long id, int syncedReadwise) {
-        android.content.ContentValues values = new android.content.ContentValues();
+        ContentValues values = new ContentValues();
         values.put(KEY_SYNCED_READWISE, syncedReadwise);
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
                 new String[]{String.valueOf(id)});
     }
 
+    public void setPodcastHighlightReadwiseSyncedIfUnchanged(PodcastHighlight highlight) {
+        ContentValues readwiseId = new ContentValues();
+        readwiseId.put(KEY_READWISE_ID, highlight.getReadwiseId());
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, readwiseId, KEY_ID + "=?",
+                new String[]{String.valueOf(highlight.getId())});
+
+        ContentValues values = new ContentValues();
+        values.put(KEY_SYNCED_READWISE, PodcastHighlight.SYNC_SYNCED);
+        String note = highlight.getNote() == null ? "" : highlight.getNote();
+        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values,
+                KEY_ID + "=? AND " + KEY_HIGHLIGHT_TEXT + "=? AND IFNULL(" + KEY_HIGHLIGHT_NOTE + ", '')=?",
+                new String[]{String.valueOf(highlight.getId()), highlight.getText(), note});
+    }
+
     public void updatePodcastHighlightRoamSyncStatus(long id, int syncedRoam) {
-        android.content.ContentValues values = new android.content.ContentValues();
+        ContentValues values = new ContentValues();
         values.put(KEY_SYNCED_ROAM, syncedRoam);
         db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
                 new String[]{String.valueOf(id)});
     }
 
     public void updatePodcastHighlightTextAndNote(long id, String text, String note) {
-        android.content.ContentValues values = new android.content.ContentValues();
-        values.put(KEY_HIGHLIGHT_TEXT, text);
-        values.put(KEY_HIGHLIGHT_NOTE, note);
-        values.put(KEY_SYNCED_READWISE, de.danoeh.antennapod.model.feed.PodcastHighlight.SYNC_PENDING);
-        values.put(KEY_SYNCED_ROAM, de.danoeh.antennapod.model.feed.PodcastHighlight.SYNC_PENDING);
-        db.update(TABLE_NAME_PODCAST_HIGHLIGHTS, values, KEY_ID + "=?",
-                new String[]{String.valueOf(id)});
+        db.execSQL("UPDATE " + TABLE_NAME_PODCAST_HIGHLIGHTS
+                + " SET " + KEY_HIGHLIGHT_TEXT + "=?, " + KEY_HIGHLIGHT_NOTE + "=?, "
+                + KEY_SYNCED_READWISE + "=CASE WHEN " + KEY_SYNCED_READWISE + "="
+                + PodcastHighlight.SYNC_NOT_REQUESTED + " THEN " + PodcastHighlight.SYNC_NOT_REQUESTED
+                + " ELSE " + PodcastHighlight.SYNC_PENDING + " END"
+                + " WHERE " + KEY_ID + "=?", new Object[]{text, note, id});
     }
 
     public void deletePodcastHighlight(long id) {
@@ -1687,7 +1690,6 @@ public class PodDBAdapter {
             db.execSQL(CREATE_TABLE_QUEUE);
             db.execSQL(CREATE_TABLE_SIMPLECHAPTERS);
             db.execSQL(CREATE_TABLE_FAVORITES);
-            db.execSQL(CREATE_TABLE_PODCAST_HIGHLIGHTS);
 
             db.execSQL(CREATE_INDEX_FEEDITEMS_FEED);
             db.execSQL(CREATE_INDEX_FEEDITEMS_PUBDATE);
@@ -1695,12 +1697,13 @@ public class PodDBAdapter {
             db.execSQL(CREATE_INDEX_FEEDMEDIA_FEEDITEM);
             db.execSQL(CREATE_INDEX_QUEUE_FEEDITEM);
             db.execSQL(CREATE_INDEX_SIMPLECHAPTERS_FEEDITEM);
+            ForkDatabaseUpgrader.create(db);
         }
 
         @Override
         public void onUpgrade(final SQLiteDatabase db, final int oldVersion, final int newVersion) {
             Log.w("DBAdapter", "Upgrading from version " + oldVersion + " to " + newVersion + ".");
-            DBUpgrader.upgrade(db, oldVersion, newVersion);
+            ForkDatabaseUpgrader.upgrade(db, oldVersion);
         }
     }
 }

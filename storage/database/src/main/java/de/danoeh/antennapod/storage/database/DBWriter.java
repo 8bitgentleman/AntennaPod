@@ -48,6 +48,7 @@ import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
+import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.model.feed.SortOrder;
 import de.danoeh.antennapod.net.sync.serviceinterface.EpisodeAction;
 
@@ -1005,7 +1006,7 @@ public class DBWriter {
         }
     }
 
-    public static java.util.concurrent.Future<?> savePodcastHighlight(de.danoeh.antennapod.model.feed.PodcastHighlight highlight) {
+    public static Future<?> savePodcastHighlight(PodcastHighlight highlight) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1017,7 +1018,7 @@ public class DBWriter {
         });
     }
 
-    public static java.util.concurrent.Future<?> updatePodcastHighlightSyncStatus(long id, int syncedReadwise) {
+    public static Future<?> updatePodcastHighlightSyncStatus(long id, int syncedReadwise) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1029,7 +1030,19 @@ public class DBWriter {
         });
     }
 
-    public static java.util.concurrent.Future<?> updatePodcastHighlightRoamSyncStatus(long id, int syncedRoam) {
+    public static Future<?> setPodcastHighlightReadwiseSyncedIfUnchanged(PodcastHighlight highlight) {
+        return dbExec.submit(() -> {
+            PodDBAdapter adapter = PodDBAdapter.getInstance();
+            adapter.open();
+            try {
+                adapter.setPodcastHighlightReadwiseSyncedIfUnchanged(highlight);
+            } finally {
+                adapter.close();
+            }
+        });
+    }
+
+    public static Future<?> updatePodcastHighlightRoamSyncStatus(long id, int syncedRoam) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1041,7 +1054,7 @@ public class DBWriter {
         });
     }
 
-    public static java.util.concurrent.Future<?> updatePodcastHighlightTextAndNote(long id, String text, String note) {
+    public static Future<?> updatePodcastHighlightTextAndNote(long id, String text, String note) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();
@@ -1053,7 +1066,7 @@ public class DBWriter {
         });
     }
 
-    public static java.util.concurrent.Future<?> deletePodcastHighlight(long id) {
+    public static Future<?> deletePodcastHighlight(long id) {
         return dbExec.submit(() -> {
             PodDBAdapter adapter = PodDBAdapter.getInstance();
             adapter.open();

@@ -22,6 +22,7 @@ import de.danoeh.antennapod.model.feed.FeedItemFilter;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.FeedOrder;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
+import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.model.feed.SortOrder;
 import de.danoeh.antennapod.model.feed.SubscriptionsFilter;
 import de.danoeh.antennapod.model.download.DownloadResult;
@@ -736,8 +737,10 @@ public final class DBReader {
                 break;
             case PRIORITY:
                 comparator = (lhs, rhs) -> {
-                    int priorityLhs = lhs.getPreferences() != null ? lhs.getPreferences().getFeedPriority() : FeedPreferences.DEFAULT_PRIORITY;
-                    int priorityRhs = rhs.getPreferences() != null ? rhs.getPreferences().getFeedPriority() : FeedPreferences.DEFAULT_PRIORITY;
+                    int priorityLhs = lhs.getPreferences() != null
+                            ? lhs.getPreferences().getFeedPriority() : FeedPreferences.DEFAULT_PRIORITY;
+                    int priorityRhs = rhs.getPreferences() != null
+                            ? rhs.getPreferences().getFeedPriority() : FeedPreferences.DEFAULT_PRIORITY;
                     if (priorityLhs != priorityRhs) {
                         return Integer.compare(priorityRhs, priorityLhs); // higher priority first
                     }
@@ -853,11 +856,11 @@ public final class DBReader {
         }
     }
 
-    public static java.util.List<de.danoeh.antennapod.model.feed.PodcastHighlight> getPodcastHighlights() {
+    public static List<PodcastHighlight> getPodcastHighlights() {
         PodDBAdapter adapter = PodDBAdapter.getInstance();
         adapter.open();
-        try (android.database.Cursor cursor = adapter.getPodcastHighlightsCursor()) {
-            java.util.List<de.danoeh.antennapod.model.feed.PodcastHighlight> highlights = new java.util.ArrayList<>(cursor.getCount());
+        try (Cursor cursor = adapter.getPodcastHighlightsCursor()) {
+            List<PodcastHighlight> highlights = new ArrayList<>(cursor.getCount());
             while (cursor.moveToNext()) {
                 highlights.add(cursorToPodcastHighlight(cursor));
             }
@@ -867,10 +870,10 @@ public final class DBReader {
         }
     }
 
-    public static de.danoeh.antennapod.model.feed.PodcastHighlight getPodcastHighlight(long id) {
+    public static PodcastHighlight getPodcastHighlight(long id) {
         PodDBAdapter adapter = PodDBAdapter.getInstance();
         adapter.open();
-        try (android.database.Cursor cursor = adapter.getPodcastHighlightCursor(id)) {
+        try (Cursor cursor = adapter.getPodcastHighlightCursor(id)) {
             if (cursor.moveToFirst()) {
                 return cursorToPodcastHighlight(cursor);
             }
@@ -880,7 +883,7 @@ public final class DBReader {
         }
     }
 
-    private static de.danoeh.antennapod.model.feed.PodcastHighlight cursorToPodcastHighlight(android.database.Cursor cursor) {
+    private static PodcastHighlight cursorToPodcastHighlight(Cursor cursor) {
         long feedItemId = cursor.getLong(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_HIGHLIGHT_FEED_ITEM_ID));
         String podcastName = cursor.getString(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_PODCAST_NAME));
         String episodeTitle = cursor.getString(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_EPISODE_TITLE));
@@ -891,13 +894,15 @@ public final class DBReader {
         int positionSec = cursor.getInt(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_POSITION_SEC));
         long capturedAt = cursor.getLong(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_CAPTURED_AT));
         int syncedReadwise = cursor.getInt(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_SYNCED_READWISE));
-        int syncedRoamIdx = cursor.getColumnIndex(PodDBAdapter.KEY_SYNCED_ROAM);
-        int syncedRoam = syncedRoamIdx >= 0 ? cursor.getInt(syncedRoamIdx) : 0;
-        de.danoeh.antennapod.model.feed.PodcastHighlight highlight = new de.danoeh.antennapod.model.feed.PodcastHighlight(
+        int syncedRoam = cursor.getInt(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_SYNCED_ROAM));
+        PodcastHighlight highlight = new PodcastHighlight(
                 feedItemId, podcastName, episodeTitle, episodeUrl, coverImageUrl, text, note, positionSec, capturedAt);
         highlight.setId(cursor.getLong(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_ID)));
         highlight.setSyncedReadwise(syncedReadwise);
         highlight.setSyncedRoam(syncedRoam);
+        highlight.setReadwiseId(cursor.getLong(cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_READWISE_ID)));
+        highlight.setStartPositionSec(cursor.getInt(
+                cursor.getColumnIndexOrThrow(PodDBAdapter.KEY_START_POSITION_SEC)));
         return highlight;
     }
 }
