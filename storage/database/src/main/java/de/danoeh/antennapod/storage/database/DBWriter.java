@@ -1089,6 +1089,7 @@ public class DBWriter {
             } finally {
                 adapter.close();
             }
+            EventBus.getDefault().post(new HighlightsChangedEvent());
         });
     }
 

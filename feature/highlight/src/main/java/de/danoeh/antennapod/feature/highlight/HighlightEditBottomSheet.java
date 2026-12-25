@@ -44,7 +44,6 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
 
     private FragmentHighlightEditBottomSheetBinding viewBinding;
     private PodcastHighlight highlight;
-    private Runnable onDismissedCallback;
     private Disposable loadDisposable;
 
     public static HighlightEditBottomSheet newInstance(long highlightId) {
@@ -53,10 +52,6 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
         args.putLong(ARG_HIGHLIGHT_ID, highlightId);
         sheet.setArguments(args);
         return sheet;
-    }
-
-    public void setOnDismissedCallback(Runnable callback) {
-        this.onDismissedCallback = callback;
     }
 
     @Nullable
@@ -316,14 +311,6 @@ public class HighlightEditBottomSheet extends BottomSheetDialogFragment {
             return String.format(Locale.getDefault(), "%d:%02d:%02d", h, m, s);
         }
         return String.format(Locale.getDefault(), "%d:%02d", m, s);
-    }
-
-    @Override
-    public void onDismiss(@NonNull android.content.DialogInterface dialog) {
-        super.onDismiss(dialog);
-        if (onDismissedCallback != null) {
-            onDismissedCallback.run();
-        }
     }
 
     @Override

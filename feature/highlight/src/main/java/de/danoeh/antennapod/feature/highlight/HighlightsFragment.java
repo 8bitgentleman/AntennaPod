@@ -20,6 +20,7 @@ import androidx.work.WorkManager;
 import com.bumptech.glide.Glide;
 import com.google.common.util.concurrent.Futures;
 
+import de.danoeh.antennapod.event.HighlightsChangedEvent;
 import de.danoeh.antennapod.feature.highlight.databinding.FragmentHighlightsBinding;
 import de.danoeh.antennapod.feature.highlight.databinding.ItemHighlightBinding;
 import de.danoeh.antennapod.feature.highlight.databinding.ItemHighlightEpisodeHeaderBinding;
@@ -28,6 +29,10 @@ import de.danoeh.antennapod.model.feed.PodcastHighlight;
 import de.danoeh.antennapod.storage.database.DBReader;
 import de.danoeh.antennapod.storage.database.DBWriter;
 import de.danoeh.antennapod.ui.common.NavigationToolbarActivity;
+
+import org.greenrobot.eventbus.EventBus;
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -84,6 +89,23 @@ public class HighlightsFragment extends Fragment {
         WorkManager.getInstance(requireContext())
                 .getWorkInfosForUniqueWorkLiveData(HighlightTranscriptionWorker.WORK_NAME)
                 .observe(getViewLifecycleOwner(), workInfos -> loadHighlights());
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        EventBus.getDefault().register(this);
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        EventBus.getDefault().unregister(this);
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onHighlightsChanged(HighlightsChangedEvent event) {
+        loadHighlights();
     }
 
     @Override
@@ -373,7 +395,6 @@ public class HighlightsFragment extends Fragment {
                 binding.getRoot().setOnClickListener(v -> {
                     HighlightEditBottomSheet sheet =
                             HighlightEditBottomSheet.newInstance(highlight.getId());
-                    sheet.setOnDismissedCallback(() -> loadHighlights());
                     sheet.show(getChildFragmentManager(), HighlightEditBottomSheet.TAG);
                 });
             }

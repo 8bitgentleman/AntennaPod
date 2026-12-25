@@ -23,7 +23,7 @@
     <string name="whisper_model_base">Base (~290 MB, default)</string>
     <string name="whisper_model_not_downloaded">Not downloaded</string>
     <string name="capture_timestamp_in_episode">%1$s in %2$s</string>
-    <string name="readwise_token_invalid_dialog">Readwise token is invalid. Update it in Settings → Integrations. Your highlight is saved and will be sent afterwards.</string>
+    <string name="readwise_token_invalid_dialog">Readwise token is invalid. Update it in Settings → Integrations. Waiting highlights are sent or deleted afterwards.</string>
     <string name="highlights_label_short">Highlights</string>
     <string name="capture_streaming_warning">This episode is not downloaded, so the audio cannot be transcribed. You can type the highlight yourself.</string>
     <string name="whisper_model_recommendation">Recommended for your device: %s</string>
@@ -35,7 +35,7 @@
     <string name="highlight_deleted_toast">Deleted</string>
     <string name="capture_save_roam_label">Save to Roam</string>
     <string name="capture_error_roam_toast">Roam rejected the highlight. It is still saved on this device.</string>
-    <string name="roam_token_invalid_dialog">Roam token is invalid or access was denied. Update it in Settings → Integrations. Your highlight is saved and will be sent afterwards.</string>
+    <string name="roam_token_invalid_dialog">Roam token is invalid or access was denied. Update it in Settings → Integrations. Waiting highlights are sent or deleted afterwards.</string>
     <string name="roam_api_token_hint">Roam API token (roam-graph-token-…)</string>
     <string name="roam_graph_name_hint">Graph name or link</string>
     <string name="capture_setup_integrations_label">Set up integrations…</string>

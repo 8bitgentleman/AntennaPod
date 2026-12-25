@@ -46,7 +46,7 @@ Settings → Integrations → Roam graph asks for the graph (name or link) and a
 - After connecting another graph, highlights of the first graph no longer change until it is connected again.
 - Append-only tokens and encrypted graphs still work, but later edits stay on the phone.
 
-Deleting a highlight asks each time whether it should also be deleted in Roam and Readwise. If so, it disappears from the list at once and is deleted in the services as soon as there is a connection.
+Deleting a highlight asks each time whether it should also be deleted in Roam and Readwise. If so, it disappears from the list at once and is deleted in the services as soon as there is a connection. If the answer of Readwise got lost while sending, the app does not know the copy, and it stays there.
 
 ## 6 to 10. Lessons from Snipd
 
@@ -56,7 +56,7 @@ Based on a hands-on review of Snipd 4.3.32 on the phone (one test snip, December
 - **Vibration:** a short vibration confirms a capture, for when the phone is muted. It can be turned off.
 - **Start and end:** Snipd needs 7 taps to change both, with two "Done" buttons in the manual editor. Here it is one screen with the words around the highlight: tap a word, or move an edge word by word, then save.
 - **Text after a change:** Snipd can leave a quote that is no longer inside the snip. Here the text always follows the times. Text edited by hand is only replaced after asking.
-- **Search:** Snipd did not find a word that was only spoken. Here the search covers the text, note, podcast and episode. Stars stay on the phone.
+- **Search:** Snipd did not find a word that was only spoken. Here the search covers the text and the note. Stars stay on the phone.
 - **Pauses:** Snipd picked 90 seconds by itself and ended at a change of speaker. Here the chosen length is a target. The start and the end each move to the nearest sentence, at most 10 seconds away.
 - **Editing during playback:** Snipd pauses the episode and leaves it paused. Changing a highlight here does not touch playback.
 
